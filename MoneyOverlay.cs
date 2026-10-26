@@ -33,6 +33,10 @@ namespace MoneyOverlay
         public bool ShowPepe { get; set; }
         public bool ShowNdx { get; set; }
         public bool ShowUsdMxn { get; set; }
+        public double Scale { get; set; }
+        public bool SleepMode { get; set; }
+        public bool MinimalistMode { get; set; }
+        public string PositionPreset { get; set; }
 
         public OverlayConfig()
         {
@@ -46,6 +50,10 @@ namespace MoneyOverlay
             ShowPepe = true;
             ShowNdx = true;
             ShowUsdMxn = true;
+            Scale = 1.0;
+            SleepMode = false;
+            MinimalistMode = false;
+            PositionPreset = "TopRight";
         }
     }
 
@@ -80,9 +88,11 @@ namespace MoneyOverlay
 
         private const int WM_HOTKEY = 0x0312;
         private const int HOTKEY_ID = 9000;
+        private const int HOTKEY_SLEEP_ID = 9001;
         private const uint MOD_ALT = 0x0001;
         private const uint MOD_CONTROL = 0x0002;
-        private const uint VK_M = 0x4D;
+        private const uint VK_M = 0x4D; // M: Mover / Lock
+        private const uint VK_D = 0x44; // D: Dormir / Sleep mode
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -101,14 +111,21 @@ namespace MoneyOverlay
         #endregion
 
         private bool isLocked = true;
+        private bool isSleepMode = false;
+        private double preSleepX = -1;
+        private double preSleepY = -1;
+        private double preSleepScale = 1.0;
+
         private IntPtr hwnd;
         private OverlayConfig config;
         private string configPath;
 
-        // UI Containers
+        // UI Containers & Transform
+        private ScaleTransform scaleTransform;
         private Border outerBorder;
         private StackPanel mainStack;
         private Border moveHeader;
+        private Border sleepHeader;
         private DockPanel headerRow;
         private System.Windows.Shapes.Ellipse statusDotTop;
         private System.Windows.Shapes.Ellipse statusDotInline;
@@ -116,18 +133,22 @@ namespace MoneyOverlay
 
         // Asset Tiles & Controls
         private Border cardBtc;
+        private Border btcIcon;
         private TextBlock btcPriceText, btcChangeText;
         private Border btcChangeBadge;
 
         private Border cardPepe;
+        private Border pepeIcon;
         private TextBlock pepePriceText, pepeChangeText;
         private Border pepeChangeBadge;
 
         private Border cardNdx;
+        private Border ndxIcon;
         private TextBlock ndxPriceText, ndxChangeText;
         private Border ndxChangeBadge;
 
         private Border cardMxn;
+        private Border mxnIcon;
         private TextBlock mxnPriceText, mxnChangeText;
         private Border mxnChangeBadge;
 
@@ -135,6 +156,8 @@ namespace MoneyOverlay
         private NotifyIcon trayIcon;
         private System.Windows.Forms.ContextMenuStrip trayMenu;
         private ToolStripMenuItem lockMenuItem;
+        private ToolStripMenuItem sleepMenuItem;
+        private ToolStripMenuItem minimalistMenuItem;
         private ToolStripMenuItem layoutGridItem;
         private ToolStripMenuItem layoutVerticalItem;
         private ToolStripMenuItem layoutHorizontalItem;
@@ -142,6 +165,21 @@ namespace MoneyOverlay
         private ToolStripMenuItem assetPepeItem;
         private ToolStripMenuItem assetNdxItem;
         private ToolStripMenuItem assetMxnItem;
+
+        // Position Preset Menu Items
+        private ToolStripMenuItem posTopLeftItem;
+        private ToolStripMenuItem posTopCenterItem;
+        private ToolStripMenuItem posTopRightItem;
+        private ToolStripMenuItem posLeftCenterItem;
+        private ToolStripMenuItem posCenterCenterItem;
+        private ToolStripMenuItem posRightCenterItem;
+        private ToolStripMenuItem posBottomLeftItem;
+        private ToolStripMenuItem posBottomCenterItem;
+        private ToolStripMenuItem posBottomRightItem;
+
+        // Scale Controls in Tray
+        private System.Windows.Forms.TrackBar scaleTrackBar;
+        private ToolStripMenuItem scaleLabelItem;
 
         // Cached Data & Timers
         private MarketData lastMarketData;
@@ -174,17 +212,22 @@ namespace MoneyOverlay
             this.ResizeMode = ResizeMode.NoResize;
             this.Opacity = config.Opacity;
 
-            // Position
-            if (config.X >= 0 && config.Y >= 0)
+            // Initial Window Position
+            if (string.IsNullOrEmpty(config.PositionPreset))
+            {
+                config.PositionPreset = "TopRight";
+            }
+
+            if (config.PositionPreset == "Custom" && config.X >= 0 && config.Y >= 0)
             {
                 this.Left = config.X;
                 this.Top = config.Y;
             }
             else
             {
-                // Default: Top-Right
-                this.Left = SystemParameters.PrimaryScreenWidth - 360;
-                this.Top = 25;
+                // Default: Top-Right within WorkArea (avoiding taskbar)
+                this.Left = SystemParameters.WorkArea.Left + Math.Max(16, SystemParameters.WorkArea.Width - 360 - 16);
+                this.Top = SystemParameters.WorkArea.Top + 16;
             }
 
             // Enable mouse drag when unlocked
@@ -193,13 +236,30 @@ namespace MoneyOverlay
                 if (!isLocked && e.LeftButton == MouseButtonState.Pressed)
                 {
                     this.DragMove();
+                    config.PositionPreset = "Custom";
+                    config.X = this.Left;
+                    config.Y = this.Top;
+                    UpdateTrayMenuChecks();
                     SaveConfig();
+                }
+            };
+
+            // Mouse wheel scaling when unlocked
+            this.MouseWheel += (s, e) =>
+            {
+                if (!isLocked && !isSleepMode)
+                {
+                    double step = e.Delta > 0 ? 0.05 : -0.05;
+                    double newScale = Math.Round(config.Scale + step, 2);
+                    SetScale(newScale);
                 }
             };
         }
 
         private void BuildUI()
         {
+            scaleTransform = new ScaleTransform(config.Scale, config.Scale);
+
             outerBorder = new Border
             {
                 CornerRadius = new CornerRadius(14),
@@ -207,6 +267,7 @@ namespace MoneyOverlay
                 BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(160, 48, 54, 69)),
                 BorderThickness = new Thickness(1.2),
                 Padding = new Thickness(8, 6, 8, 6),
+                LayoutTransform = scaleTransform,
                 Effect = new DropShadowEffect
                 {
                     Color = Colors.Black,
@@ -234,10 +295,10 @@ namespace MoneyOverlay
 
             var moveHeaderText = new TextBlock
             {
-                Text = "🔓 MODO MOVER | Arrastra para mover (Ctrl+Alt+M para fijar)",
+                Text = "🔓 MODO MOVER | Arrastra para mover • Rueda ratón: tamaño • Ctrl+Alt+M: fijar",
                 Foreground = System.Windows.Media.Brushes.White,
                 FontWeight = FontWeights.Bold,
-                FontSize = 10,
+                FontSize = 9.5,
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -245,7 +306,31 @@ namespace MoneyOverlay
             moveHeader.Child = moveHeaderText;
             mainStack.Children.Add(moveHeader);
 
-            // 2. Micro Top Header (Used in Grid & Vertical layouts)
+            // 2. Sleep Header (Shown only in Sleep Mode)
+            sleepHeader = new Border
+            {
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 79, 70, 229)), // Indigo violet
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 0, 4),
+                Visibility = Visibility.Collapsed,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            var sleepHeaderText = new TextBlock
+            {
+                Text = "🌙 MODO DORMIR (Ver de lejos) | Presiona Ctrl+Alt+D o clic aquí para salir",
+                Foreground = System.Windows.Media.Brushes.White,
+                FontWeight = FontWeights.Bold,
+                FontSize = 9.5,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
+            };
+            sleepHeader.Child = sleepHeaderText;
+            sleepHeader.MouseDown += (s, e) => ToggleSleepMode();
+            mainStack.Children.Add(sleepHeader);
+
+            // 3. Micro Top Header (Used in Grid & Vertical layouts)
             headerRow = new DockPanel
             {
                 LastChildFill = false,
@@ -274,40 +359,41 @@ namespace MoneyOverlay
             headerRow.Children.Add(statusStack);
             mainStack.Children.Add(headerRow);
 
-            // 3. Create all Asset Tiles
-            cardBtc = CreateAssetTile("₿", System.Windows.Media.Color.FromRgb(247, 147, 26), "BTC / USD",
-                out btcPriceText, out btcChangeText, out btcChangeBadge);
+            // 4. Create Asset Tiles (Colores temáticos de alto contraste y legibilidad)
+            cardBtc = CreateAssetTile("₿", System.Windows.Media.Color.FromRgb(255, 159, 10), "BTC / USD",
+                out btcIcon, out btcPriceText, out btcChangeText, out btcChangeBadge);
 
             cardPepe = CreateAssetTile("🐸", System.Windows.Media.Color.FromRgb(0, 230, 118), "PEPE",
-                out pepePriceText, out pepeChangeText, out pepeChangeBadge);
+                out pepeIcon, out pepePriceText, out pepeChangeText, out pepeChangeBadge);
 
-            cardNdx = CreateAssetTile("📈", System.Windows.Media.Color.FromRgb(0, 210, 255), "NASDAQ 100",
-                out ndxPriceText, out ndxChangeText, out ndxChangeBadge);
+            cardNdx = CreateAssetTile("📈", System.Windows.Media.Color.FromRgb(56, 189, 248), "NASDAQ 100",
+                out ndxIcon, out ndxPriceText, out ndxChangeText, out ndxChangeBadge);
 
-            cardMxn = CreateAssetTile("💵", System.Windows.Media.Color.FromRgb(34, 197, 94), "USD / MXN",
-                out mxnPriceText, out mxnChangeText, out mxnChangeBadge);
+            cardMxn = CreateAssetTile("💵", System.Windows.Media.Color.FromRgb(52, 211, 153), "USD / MXN",
+                out mxnIcon, out mxnPriceText, out mxnChangeText, out mxnChangeBadge);
 
-            // 4. Content Holder
+            // 5. Content Container
             contentContainer = new Border();
             mainStack.Children.Add(contentContainer);
 
             outerBorder.Child = mainStack;
             this.Content = outerBorder;
 
-            // 5. Initial Layout Render
+            // 6. Apply initial state and render layout
+            ApplyMinimalistMode();
             RebuildLayout();
         }
 
         private Border CreateAssetTile(string icon, System.Windows.Media.Color brandColor, string title,
-            out TextBlock priceText, out TextBlock changeText, out Border changeBadge)
+            out Border iconBorder, out TextBlock priceText, out TextBlock changeText, out Border changeBadge)
         {
             var tile = new Border
             {
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(28, 255, 255, 255)), // Glassmorphism subtle tile
-                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(20, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(60, brandColor.R, brandColor.G, brandColor.B)), // Borde temático sutil
+                BorderThickness = new Thickness(1.2),
                 CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(7, 5, 7, 5),
+                Padding = new Thickness(8, 5, 8, 5),
                 Margin = new Thickness(3),
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -315,7 +401,7 @@ namespace MoneyOverlay
             var dock = new DockPanel { LastChildFill = true };
 
             // Brand Icon Circle
-            var iconBorder = new Border
+            iconBorder = new Border
             {
                 Width = 22,
                 Height = 22,
@@ -371,19 +457,26 @@ namespace MoneyOverlay
             var titleBlock = new TextBlock
             {
                 Text = title,
-                FontSize = 9,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)), // Slate 400
-                FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(brandColor), // Color temático de cada activo para alta visibilidad
+                FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
+                Effect = new DropShadowEffect
+                {
+                    Color = brandColor,
+                    BlurRadius = 4,
+                    ShadowDepth = 0,
+                    Opacity = 0.50
+                }
             };
             textStack.Children.Add(titleBlock);
 
             priceText = new TextBlock
             {
                 Text = "Cargando...",
-                FontSize = 12.5,
+                FontSize = 13.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 250, 252)), // Slate 50
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255)), // Blanco puro de alto contraste
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             };
             textStack.Children.Add(priceText);
@@ -436,6 +529,8 @@ namespace MoneyOverlay
                 if (p != null) p.Children.Remove(allCards[i]);
             }
 
+            ApplyMinimalistMode();
+
             contentContainer.Child = null;
             string mode = config.LayoutMode ?? "Grid";
 
@@ -463,7 +558,7 @@ namespace MoneyOverlay
 
                 for (int i = 0; i < activeCards.Count; i++)
                 {
-                    activeCards[i].MinWidth = 140;
+                    activeCards[i].MinWidth = config.MinimalistMode ? 80 : 140;
                     hPanel.Children.Add(activeCards[i]);
                 }
 
@@ -481,7 +576,7 @@ namespace MoneyOverlay
 
                 for (int i = 0; i < activeCards.Count; i++)
                 {
-                    activeCards[i].MinWidth = 160;
+                    activeCards[i].MinWidth = config.MinimalistMode ? 90 : 160;
                     vPanel.Children.Add(activeCards[i]);
                 }
 
@@ -508,7 +603,7 @@ namespace MoneyOverlay
                 for (int i = 0; i < n; i++)
                 {
                     var card = activeCards[i];
-                    card.MinWidth = 150;
+                    card.MinWidth = config.MinimalistMode ? 85 : 150;
                     int r = i / 2;
                     int c = i % 2;
                     System.Windows.Controls.Grid.SetRow(card, r);
@@ -561,18 +656,144 @@ namespace MoneyOverlay
         private void EnsureVisibleOnScreen()
         {
             this.UpdateLayout();
-            double screenW = SystemParameters.PrimaryScreenWidth;
-            double screenH = SystemParameters.PrimaryScreenHeight;
+            double areaLeft = SystemParameters.WorkArea.Left;
+            double areaTop = SystemParameters.WorkArea.Top;
+            double areaWidth = SystemParameters.WorkArea.Width;
+            double areaHeight = SystemParameters.WorkArea.Height;
+
             double w = this.ActualWidth > 0 ? this.ActualWidth : 330;
             double h = this.ActualHeight > 0 ? this.ActualHeight : 90;
 
-            if (this.Left + w > screenW)
+            if (this.Left + w > areaLeft + areaWidth)
             {
-                this.Left = Math.Max(10, screenW - w - 20);
+                this.Left = Math.Max(areaLeft + 10, areaLeft + areaWidth - w - 16);
             }
-            if (this.Top + h > screenH)
+            if (this.Left < areaLeft)
             {
-                this.Top = Math.Max(10, screenH - h - 50);
+                this.Left = areaLeft + 10;
+            }
+
+            if (this.Top + h > areaTop + areaHeight)
+            {
+                this.Top = Math.Max(areaTop + 10, areaTop + areaHeight - h - 16);
+            }
+            if (this.Top < areaTop)
+            {
+                this.Top = areaTop + 10;
+            }
+        }
+
+        private void ApplyScale(double scale)
+        {
+            config.Scale = scale;
+            if (scaleTransform != null)
+            {
+                scaleTransform.ScaleX = scale;
+                scaleTransform.ScaleY = scale;
+            }
+
+            if (scaleTrackBar != null && !isSleepMode)
+            {
+                int trackVal = (int)(scale * 100);
+                if (trackVal >= scaleTrackBar.Minimum && trackVal <= scaleTrackBar.Maximum)
+                {
+                    scaleTrackBar.Value = trackVal;
+                }
+            }
+
+            if (scaleLabelItem != null)
+            {
+                scaleLabelItem.Text = "Escala: " + (int)(scale * 100) + "%";
+            }
+        }
+
+        public void SetScale(double scale, bool save = true)
+        {
+            if (isSleepMode) return;
+            scale = Math.Max(0.50, Math.Min(scale, 3.00));
+            ApplyScale(scale);
+            RepositionWindow();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
+            if (save) SaveConfig();
+        }
+
+        public void ToggleSleepMode()
+        {
+            isSleepMode = !isSleepMode;
+            if (isSleepMode)
+            {
+                // Save pre-sleep position and scale
+                preSleepX = this.Left;
+                preSleepY = this.Top;
+                preSleepScale = config.Scale;
+
+                double screenW = SystemParameters.PrimaryScreenWidth;
+                double screenH = SystemParameters.PrimaryScreenHeight;
+
+                // Base unscaled dimensions
+                double curScale = config.Scale > 0 ? config.Scale : 1.0;
+                double baseW = (this.ActualWidth > 0 ? this.ActualWidth : 330) / curScale;
+                double baseH = (this.ActualHeight > 0 ? this.ActualHeight : 95) / curScale;
+
+                double fitScaleW = (screenW * 0.82) / baseW;
+                double fitScaleH = (screenH * 0.72) / baseH;
+                double giantScale = Math.Min(fitScaleW, fitScaleH);
+                giantScale = Math.Max(2.0, Math.Min(giantScale, 5.0));
+
+                ApplyScale(giantScale);
+
+                this.UpdateLayout();
+                this.Left = Math.Max(10, (screenW - this.ActualWidth) / 2);
+                this.Top = Math.Max(10, (screenH - this.ActualHeight) / 2);
+
+                sleepHeader.Visibility = Visibility.Visible;
+                outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(248, 8, 10, 15)); // Deep OLED dark
+                outerBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(140, 99, 102, 241)); // Soft Indigo glow
+            }
+            else
+            {
+                sleepHeader.Visibility = Visibility.Collapsed;
+                outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(235, 13, 17, 23));
+                outerBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(160, 48, 54, 69));
+
+                ApplyScale(preSleepScale > 0 ? preSleepScale : 1.0);
+                RepositionWindow();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
+            }
+
+            if (sleepMenuItem != null)
+            {
+                sleepMenuItem.Checked = isSleepMode;
+            }
+            SaveConfig();
+        }
+
+        public void ToggleMinimalistMode()
+        {
+            config.MinimalistMode = !config.MinimalistMode;
+            ApplyMinimalistMode();
+            RebuildLayout();
+            RepositionWindow();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
+            SaveConfig();
+        }
+
+        private void ApplyMinimalistMode()
+        {
+            var vis = config.MinimalistMode ? Visibility.Collapsed : Visibility.Visible;
+            if (btcIcon != null) btcIcon.Visibility = vis;
+            if (pepeIcon != null) pepeIcon.Visibility = vis;
+            if (ndxIcon != null) ndxIcon.Visibility = vis;
+            if (mxnIcon != null) mxnIcon.Visibility = vis;
+
+            if (btcChangeBadge != null) btcChangeBadge.Visibility = vis;
+            if (pepeChangeBadge != null) pepeChangeBadge.Visibility = vis;
+            if (ndxChangeBadge != null) ndxChangeBadge.Visibility = vis;
+            if (mxnChangeBadge != null) mxnChangeBadge.Visibility = vis;
+
+            if (minimalistMenuItem != null)
+            {
+                minimalistMenuItem.Checked = config.MinimalistMode;
             }
         }
 
@@ -587,16 +808,23 @@ namespace MoneyOverlay
                 source.AddHook(HwndHook);
             }
 
-            // Register Global Hotkey: Ctrl + Alt + M
-            bool hotkeyRegistered = RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT, VK_M);
-            if (!hotkeyRegistered)
+            // Register Global Hotkeys:
+            // 1. Ctrl + Alt + M (Move / Lock)
+            bool mRegistered = RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT, VK_M);
+            if (!mRegistered)
             {
-                // Fallback: Try Ctrl + Shift + O
-                RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | 0x0004, 0x4F);
+                RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | 0x0004, 0x4F); // Fallback: Ctrl+Shift+O
             }
+
+            // 2. Ctrl + Alt + D (Sleep Mode)
+            RegisterHotKey(hwnd, HOTKEY_SLEEP_ID, MOD_CONTROL | MOD_ALT, VK_D);
 
             // Apply default Click-Through mode
             ApplyClickThrough(true);
+
+            // Position overlay based on selected preset
+            RepositionWindow();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
 
             // Keep on top periodic check
             keepTopTimer = new System.Windows.Threading.DispatcherTimer();
@@ -622,10 +850,19 @@ namespace MoneyOverlay
 
         private IntPtr HwndHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID)
+            if (msg == WM_HOTKEY)
             {
-                ToggleLockMode();
-                handled = true;
+                int id = wParam.ToInt32();
+                if (id == HOTKEY_ID)
+                {
+                    ToggleLockMode();
+                    handled = true;
+                }
+                else if (id == HOTKEY_SLEEP_ID)
+                {
+                    ToggleSleepMode();
+                    handled = true;
+                }
             }
             return IntPtr.Zero;
         }
@@ -849,7 +1086,7 @@ namespace MoneyOverlay
             if (data.Success)
             {
                 SetStatusColor(System.Windows.Media.Color.FromRgb(16, 185, 129),
-                    "Última actualización: " + data.LastUpdate.ToString("HH:mm:ss") + " | Ctrl+Alt+M para mover");
+                    "Última actualización: " + data.LastUpdate.ToString("HH:mm:ss") + " | Ctrl+Alt+M: mover | Ctrl+Alt+D: dormir");
 
                 // 1. BTC (Sin decimales)
                 if (config.ShowBtc && data.BtcPrice > 0)
@@ -971,9 +1208,56 @@ namespace MoneyOverlay
             lockMenuItem = new ToolStripMenuItem("🔓 Desbloquear (Mover con el ratón) [Ctrl+Alt+M]", null, (s, e) => ToggleLockMode());
             trayMenu.Items.Add(lockMenuItem);
 
+            // 2. Sleep Mode Toggle
+            sleepMenuItem = new ToolStripMenuItem("🌙 Modo Dormir (Pantalla Gigante) [Ctrl+Alt+D]", null, (s, e) => ToggleSleepMode());
+            trayMenu.Items.Add(sleepMenuItem);
+
+            // 3. Minimalist Mode Toggle
+            minimalistMenuItem = new ToolStripMenuItem("✨ Modo Minimalista (Solo nombre y precio)", null, (s, e) => ToggleMinimalistMode());
+            trayMenu.Items.Add(minimalistMenuItem);
+
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            // 2. Disposición del Overlay
+            // 4. Control de Tamaño y Escala (Slider tipo volumen + Presets)
+            var scaleMenu = new ToolStripMenuItem("🔍 Tamaño / Escala");
+            scaleLabelItem = new ToolStripMenuItem("Escala: " + (int)(config.Scale * 100) + "%") { Enabled = false };
+            scaleMenu.DropDownItems.Add(scaleLabelItem);
+
+            scaleTrackBar = new System.Windows.Forms.TrackBar
+            {
+                Minimum = 60,
+                Maximum = 250,
+                TickFrequency = 20,
+                TickStyle = System.Windows.Forms.TickStyle.None,
+                SmallChange = 5,
+                LargeChange = 20,
+                Width = 150,
+                Height = 24,
+                AutoSize = false,
+                Value = Math.Max(60, Math.Min(250, (int)(config.Scale * 100)))
+            };
+            scaleTrackBar.Scroll += (s, e) =>
+            {
+                SetScale(scaleTrackBar.Value / 100.0, false);
+            };
+            scaleTrackBar.MouseUp += (s, e) =>
+            {
+                SaveConfig();
+            };
+
+            var trackHost = new ToolStripControlHost(scaleTrackBar);
+            scaleMenu.DropDownItems.Add(trackHost);
+            scaleMenu.DropDownItems.Add(new ToolStripSeparator());
+
+            scaleMenu.DropDownItems.Add("75% (Mini)", null, (s, e) => SetScale(0.75));
+            scaleMenu.DropDownItems.Add("90% (Compacto)", null, (s, e) => SetScale(0.90));
+            scaleMenu.DropDownItems.Add("100% (Normal)", null, (s, e) => SetScale(1.00));
+            scaleMenu.DropDownItems.Add("125% (Medio)", null, (s, e) => SetScale(1.25));
+            scaleMenu.DropDownItems.Add("150% (Grande)", null, (s, e) => SetScale(1.50));
+            scaleMenu.DropDownItems.Add("200% (Extra Grande)", null, (s, e) => SetScale(2.00));
+            trayMenu.Items.Add(scaleMenu);
+
+            // 5. Disposición del Overlay
             var layoutMenu = new ToolStripMenuItem("📐 Disposición del Overlay");
             layoutGridItem = new ToolStripMenuItem("🔲 Cuadrícula (2 Columnas) [Predeterminado]", null, (s, e) => SetLayoutMode("Grid"));
             layoutVerticalItem = new ToolStripMenuItem("📱 Vertical (Columna)", null, (s, e) => SetLayoutMode("Vertical"));
@@ -983,7 +1267,7 @@ namespace MoneyOverlay
             layoutMenu.DropDownItems.Add(layoutHorizontalItem);
             trayMenu.Items.Add(layoutMenu);
 
-            // 3. Monedas / Activos Visibles
+            // 6. Monedas / Activos Visibles
             var assetsMenu = new ToolStripMenuItem("👁️ Monedas / Activos Visibles");
             assetBtcItem = new ToolStripMenuItem("₿ Bitcoin (BTC)", null, (s, e) => ToggleAssetVisibility("BTC"));
             assetPepeItem = new ToolStripMenuItem("🐸 Pepe (PEPE)", null, (s, e) => ToggleAssetVisibility("PEPE"));
@@ -997,16 +1281,32 @@ namespace MoneyOverlay
 
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            // 4. Presets de Posición
+            // 7. Presets de Posición (Cuadrícula completa 3x3)
             var posMenu = new ToolStripMenuItem("📍 Posiciones Rápidas");
-            posMenu.DropDownItems.Add("Arriba a la Derecha", null, (s, e) => SetPositionPreset("TopRight"));
-            posMenu.DropDownItems.Add("Arriba a la Izquierda", null, (s, e) => SetPositionPreset("TopLeft"));
-            posMenu.DropDownItems.Add("Arriba al Centro", null, (s, e) => SetPositionPreset("TopCenter"));
-            posMenu.DropDownItems.Add("Abajo a la Derecha", null, (s, e) => SetPositionPreset("BottomRight"));
-            posMenu.DropDownItems.Add("Abajo a la Izquierda", null, (s, e) => SetPositionPreset("BottomLeft"));
+            posTopLeftItem = new ToolStripMenuItem("Arriba a la Izquierda", null, (s, e) => SetPositionPreset("TopLeft"));
+            posTopCenterItem = new ToolStripMenuItem("Arriba al Centro", null, (s, e) => SetPositionPreset("TopCenter"));
+            posTopRightItem = new ToolStripMenuItem("Arriba a la Derecha", null, (s, e) => SetPositionPreset("TopRight"));
+            posLeftCenterItem = new ToolStripMenuItem("Centro a la Izquierda", null, (s, e) => SetPositionPreset("LeftCenter"));
+            posCenterCenterItem = new ToolStripMenuItem("Centro de Pantalla (Total)", null, (s, e) => SetPositionPreset("CenterCenter"));
+            posRightCenterItem = new ToolStripMenuItem("Centro a la Derecha", null, (s, e) => SetPositionPreset("RightCenter"));
+            posBottomLeftItem = new ToolStripMenuItem("Abajo a la Izquierda", null, (s, e) => SetPositionPreset("BottomLeft"));
+            posBottomCenterItem = new ToolStripMenuItem("Abajo al Centro", null, (s, e) => SetPositionPreset("BottomCenter"));
+            posBottomRightItem = new ToolStripMenuItem("Abajo a la Derecha", null, (s, e) => SetPositionPreset("BottomRight"));
+
+            posMenu.DropDownItems.Add(posTopLeftItem);
+            posMenu.DropDownItems.Add(posTopCenterItem);
+            posMenu.DropDownItems.Add(posTopRightItem);
+            posMenu.DropDownItems.Add(new ToolStripSeparator());
+            posMenu.DropDownItems.Add(posLeftCenterItem);
+            posMenu.DropDownItems.Add(posCenterCenterItem);
+            posMenu.DropDownItems.Add(posRightCenterItem);
+            posMenu.DropDownItems.Add(new ToolStripSeparator());
+            posMenu.DropDownItems.Add(posBottomLeftItem);
+            posMenu.DropDownItems.Add(posBottomCenterItem);
+            posMenu.DropDownItems.Add(posBottomRightItem);
             trayMenu.Items.Add(posMenu);
 
-            // 5. Intervalo de Actualización
+            // 8. Intervalo de Actualización
             var intervalMenu = new ToolStripMenuItem("⏱️ Intervalo de Actualización");
             intervalMenu.DropDownItems.Add("3 Segundos", null, (s, e) => SetInterval(3));
             intervalMenu.DropDownItems.Add("5 Segundos", null, (s, e) => SetInterval(5));
@@ -1015,7 +1315,7 @@ namespace MoneyOverlay
             intervalMenu.DropDownItems.Add("60 Segundos", null, (s, e) => SetInterval(60));
             trayMenu.Items.Add(intervalMenu);
 
-            // 6. Formato de Pepe
+            // 9. Formato de Pepe
             var pepeMenu = new ToolStripMenuItem("🐸 Formato de Pepe");
             pepeMenu.DropDownItems.Add("Solo Dígitos Activos (ej. 427 / 1427) [Predeterminado]", null, (s, e) => SetPepeFormat("Digits"));
             pepeMenu.DropDownItems.Add("4 Dígitos Significativos ($0.00000427)", null, (s, e) => SetPepeFormat("Sig4"));
@@ -1023,7 +1323,7 @@ namespace MoneyOverlay
             pepeMenu.DropDownItems.Add("4 Decimales Estrictos ($0.0000)", null, (s, e) => SetPepeFormat("Dec4"));
             trayMenu.Items.Add(pepeMenu);
 
-            // 7. Opacidad
+            // 10. Opacidad
             var opacityMenu = new ToolStripMenuItem("🎨 Opacidad");
             opacityMenu.DropDownItems.Add("100% (Sólido)", null, (s, e) => SetOpacity(1.0));
             opacityMenu.DropDownItems.Add("95% (Predeterminado)", null, (s, e) => SetOpacity(0.95));
@@ -1033,10 +1333,10 @@ namespace MoneyOverlay
 
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            // 8. Actualizar Ahora
+            // 11. Actualizar Ahora
             trayMenu.Items.Add(new ToolStripMenuItem("🔄 Actualizar Ahora", null, (s, e) => TriggerDataFetch()));
 
-            // 9. Carpeta del Programa
+            // 12. Carpeta del Programa
             trayMenu.Items.Add(new ToolStripMenuItem("📁 Abrir Carpeta del Programa", null, (s, e) =>
             {
                 System.Diagnostics.Process.Start("explorer.exe", AppDomain.CurrentDomain.BaseDirectory);
@@ -1044,7 +1344,7 @@ namespace MoneyOverlay
 
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            // 10. Salir
+            // 13. Salir
             trayMenu.Items.Add(new ToolStripMenuItem("❌ Salir", null, (s, e) =>
             {
                 SaveConfig();
@@ -1071,7 +1371,8 @@ namespace MoneyOverlay
             config.LayoutMode = mode;
             UpdateTrayMenuChecks();
             RebuildLayout();
-            EnsureVisibleOnScreen();
+            RepositionWindow();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
             SaveConfig();
         }
 
@@ -1136,7 +1437,8 @@ namespace MoneyOverlay
 
             UpdateTrayMenuChecks();
             RebuildLayout();
-            EnsureVisibleOnScreen();
+            RepositionWindow();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
             SaveConfig();
 
             if (turningOn)
@@ -1156,6 +1458,19 @@ namespace MoneyOverlay
             if (assetPepeItem != null) assetPepeItem.Checked = config.ShowPepe;
             if (assetNdxItem != null) assetNdxItem.Checked = config.ShowNdx;
             if (assetMxnItem != null) assetMxnItem.Checked = config.ShowUsdMxn;
+            if (sleepMenuItem != null) sleepMenuItem.Checked = isSleepMode;
+            if (minimalistMenuItem != null) minimalistMenuItem.Checked = config.MinimalistMode;
+
+            string pos = config.PositionPreset ?? "TopRight";
+            if (posTopLeftItem != null) posTopLeftItem.Checked = (pos == "TopLeft");
+            if (posTopCenterItem != null) posTopCenterItem.Checked = (pos == "TopCenter");
+            if (posTopRightItem != null) posTopRightItem.Checked = (pos == "TopRight");
+            if (posLeftCenterItem != null) posLeftCenterItem.Checked = (pos == "LeftCenter");
+            if (posCenterCenterItem != null) posCenterCenterItem.Checked = (pos == "CenterCenter");
+            if (posRightCenterItem != null) posRightCenterItem.Checked = (pos == "RightCenter");
+            if (posBottomLeftItem != null) posBottomLeftItem.Checked = (pos == "BottomLeft");
+            if (posBottomCenterItem != null) posBottomCenterItem.Checked = (pos == "BottomCenter");
+            if (posBottomRightItem != null) posBottomRightItem.Checked = (pos == "BottomRight");
         }
 
         private System.Drawing.Icon CreateTrayIcon()
@@ -1178,35 +1493,78 @@ namespace MoneyOverlay
 
         private void SetPositionPreset(string preset)
         {
+            config.PositionPreset = preset;
+            UpdateTrayMenuChecks();
+            RepositionWindow();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
+        }
+
+        private void RepositionWindow()
+        {
+            if (isSleepMode) return;
+
             this.UpdateLayout();
-            double screenW = SystemParameters.PrimaryScreenWidth;
-            double screenH = SystemParameters.PrimaryScreenHeight;
+
+            double areaLeft = SystemParameters.WorkArea.Left;
+            double areaTop = SystemParameters.WorkArea.Top;
+            double areaWidth = SystemParameters.WorkArea.Width;
+            double areaHeight = SystemParameters.WorkArea.Height;
+
             double winW = this.ActualWidth > 0 ? this.ActualWidth : 330;
             double winH = this.ActualHeight > 0 ? this.ActualHeight : 95;
 
+            double pad = 16;
+            string preset = config.PositionPreset;
+            if (string.IsNullOrEmpty(preset))
+            {
+                preset = "TopRight";
+                config.PositionPreset = preset;
+            }
+
             switch (preset)
             {
-                case "TopRight":
-                    this.Left = screenW - winW - 20;
-                    this.Top = 20;
-                    break;
                 case "TopLeft":
-                    this.Left = 20;
-                    this.Top = 20;
+                    this.Left = areaLeft + pad;
+                    this.Top = areaTop + pad;
                     break;
                 case "TopCenter":
-                    this.Left = (screenW - winW) / 2;
-                    this.Top = 20;
+                    this.Left = areaLeft + Math.Max(pad, (areaWidth - winW) / 2);
+                    this.Top = areaTop + pad;
                     break;
-                case "BottomRight":
-                    this.Left = screenW - winW - 20;
-                    this.Top = screenH - winH - 60;
+                case "TopRight":
+                    this.Left = areaLeft + Math.Max(pad, areaWidth - winW - pad);
+                    this.Top = areaTop + pad;
+                    break;
+                case "LeftCenter":
+                    this.Left = areaLeft + pad;
+                    this.Top = areaTop + Math.Max(pad, (areaHeight - winH) / 2);
+                    break;
+                case "CenterCenter":
+                    this.Left = areaLeft + Math.Max(pad, (areaWidth - winW) / 2);
+                    this.Top = areaTop + Math.Max(pad, (areaHeight - winH) / 2);
+                    break;
+                case "RightCenter":
+                    this.Left = areaLeft + Math.Max(pad, areaWidth - winW - pad);
+                    this.Top = areaTop + Math.Max(pad, (areaHeight - winH) / 2);
                     break;
                 case "BottomLeft":
-                    this.Left = 20;
-                    this.Top = screenH - winH - 60;
+                    this.Left = areaLeft + pad;
+                    this.Top = areaTop + Math.Max(pad, areaHeight - winH - pad);
+                    break;
+                case "BottomCenter":
+                    this.Left = areaLeft + Math.Max(pad, (areaWidth - winW) / 2);
+                    this.Top = areaTop + Math.Max(pad, areaHeight - winH - pad);
+                    break;
+                case "BottomRight":
+                    this.Left = areaLeft + Math.Max(pad, areaWidth - winW - pad);
+                    this.Top = areaTop + Math.Max(pad, areaHeight - winH - pad);
+                    break;
+                case "Custom":
+                default:
+                    EnsureVisibleOnScreen();
                     break;
             }
+
             SaveConfig();
         }
 
@@ -1242,6 +1600,18 @@ namespace MoneyOverlay
                     string json = File.ReadAllText(configPath);
                     config = jsonSerializer.Deserialize<OverlayConfig>(json) ?? new OverlayConfig();
                     if (string.IsNullOrEmpty(config.LayoutMode)) config.LayoutMode = "Grid";
+                    if (config.Scale < 0.4 || config.Scale > 3.0) config.Scale = 1.0;
+                    if (string.IsNullOrEmpty(config.PositionPreset))
+                    {
+                        if (config.Y > 250 && config.Y < 550 && config.X > 1000)
+                        {
+                            config.PositionPreset = "RightCenter";
+                        }
+                        else
+                        {
+                            config.PositionPreset = "TopRight";
+                        }
+                    }
                     if (!config.ShowBtc && !config.ShowPepe && !config.ShowNdx && !config.ShowUsdMxn)
                     {
                         config.ShowBtc = true;
@@ -1260,8 +1630,11 @@ namespace MoneyOverlay
         {
             try
             {
-                config.X = this.Left;
-                config.Y = this.Top;
+                if (!isSleepMode)
+                {
+                    config.X = this.Left;
+                    config.Y = this.Top;
+                }
                 string json = jsonSerializer.Serialize(config);
                 File.WriteAllText(configPath, json);
             }
@@ -1274,6 +1647,7 @@ namespace MoneyOverlay
             if (hwnd != IntPtr.Zero)
             {
                 UnregisterHotKey(hwnd, HOTKEY_ID);
+                UnregisterHotKey(hwnd, HOTKEY_SLEEP_ID);
             }
             if (trayIcon != null)
             {

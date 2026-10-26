@@ -43,6 +43,18 @@ Para posicionar el overlay en tu monitor:
 En la barra de tareas, junto al reloj de Windows, encontrarás un icono circular verde con el símbolo **`$`**. Haz clic derecho sobre él para acceder a:
 
 - **🔒 Bloquear / 🔓 Desbloquear (Ctrl+Alt+M)**: Alterna entre el modo click-through y el modo movimiento.
+- **🌙 Modo Dormir (Pantalla Gigante) [Ctrl+Alt+D]**: 
+  - Agranda automáticamente el overlay para cubrir casi toda la pantalla (~80% del monitor) y lo centra vertical y horizontalmente.
+  - Diseñado con números gigantes y fondo OLED oscuro de alto contraste para poder ver tus cotizaciones desde la cama o a metros de distancia.
+  - Pulsa **`Ctrl + Alt + D`** nuevamente (o haz clic en el banner superior) para restaurar al instante su tamaño y posición normal.
+- **✨ Modo Minimalista (Solo nombre y precio)**:
+  - Oculta los iconos circulares y los porcentajes de variación 24h.
+  - Deja únicamente el nombre del activo y su cotización en números limpios y nítidos.
+  - Encoge el tamaño total del widget casi a la mitad para ocupar el mínimo espacio posible en tu pantalla.
+- **🔍 Tamaño / Escala**:
+  - **Barra deslizante interactiva** tipo volumen (desde 60% hasta 250%).
+  - **Presets rápidos**: 75% (Mini), 90% (Compacto), 100% (Normal), 125% (Medio), 150% (Grande), 200% (Extra Grande).
+  - *Truco:* Cuando desbloquees el overlay (`Ctrl+Alt+M`), también puedes **girar la rueda del ratón** sobre el overlay para agrandarlo o reducirlo en tiempo real.
 - **📐 Disposición del Overlay**:
   - *🔲 Cuadrícula 2 Columnas (2x2)* [Predeterminado]: Estilo widget compacto (~330px de ancho).
   - *📱 Vertical (Columna)*: Ideal para laterales o monitores verticales (~165px de ancho).
@@ -53,12 +65,10 @@ En la barra de tareas, junto al reloj de Windows, encontrarás un icono circular
   - `[✓] 📈 Nasdaq 100 (NDX)`
   - `[✓] 💵 Dólar a Peso (USD/MXN)`
   *(Puedes ocultar cualquier moneda con un clic. Si solo dejas activas BTC y PEPE, el widget se ajusta automáticamente a su tamaño mínimo).*
-- **📍 Posiciones Rápidas**:
-  - Arriba a la Derecha
-  - Arriba a la Izquierda
-  - Arriba al Centro
-  - Abajo a la Derecha
-  - Abajo a la Izquierda
+- **📍 Posiciones Rápidas (Cuadrícula 3x3)**:
+  - Arriba: *Izquierda* | *Centro* | *Derecha*
+  - Centro: *Izquierda* | *Centro de Pantalla (Total)* | *Derecha*
+  - Abajo: *Izquierda* | *Centro* | *Derecha*
 - **⏱️ Intervalo de Actualización**:
   - 3 segundos
   - 5 segundos
