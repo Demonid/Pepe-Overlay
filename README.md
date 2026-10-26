@@ -6,10 +6,11 @@ Un Overlay nativo para Windows moderno, ultra-ligero y de alto rendimiento. Mues
 
 ## 🚀 Información Mostrada
 
-1. **₿ Bitcoin (BTC en USD)**: Precio actual con formato `$XX,XXX.XX` y porcentaje de cambio 24h.
-2. **🐸 Pepe (PEPE en USD limitado a 4 dígitos)**: Precio formateado a **4 dígitos significativos** (ej. `$0.000004261`), con opción en el menú de cambiar a formato compacto con subíndice (`$0.0₅4261`), 4 decimales o micro-dólares.
-3. **📈 Nasdaq 100 (NDX)**: Cotización del índice tecnológico líder en puntos y variación diaria.
+1. **₿ Bitcoin (BTC en USD)**: Precio actual **sin decimales** (ej. `$79,622`) y porcentaje de cambio 24h.
+2. **🐸 Pepe (PEPE en USD)**: Muestra directamente los **dígitos activos** sin ceros a la izquierda (ej. si está en `0.00000427` muestra `427`, si sube a `0.00001427` muestra `1427`).
+3. **📈 Nasdaq 100 (NDX)**: Cotización del índice **sin decimales** (ej. `28,958 pts`) y variación diaria.
 4. **💵 USD a MXN**: Tipo de cambio actual de 1 Dólar Estadounidense a Pesos Mexicanos (ej. `$18.71 MXN`).
+5. **🟢 Indicador de Estado**: Punto verde sutil que pulsa en cada sincronización (el reloj de texto ha sido removido a petición).
 
 ---
 
@@ -42,6 +43,16 @@ Para posicionar el overlay en tu monitor:
 En la barra de tareas, junto al reloj de Windows, encontrarás un icono circular verde con el símbolo **`$`**. Haz clic derecho sobre él para acceder a:
 
 - **🔒 Bloquear / 🔓 Desbloquear (Ctrl+Alt+M)**: Alterna entre el modo click-through y el modo movimiento.
+- **📐 Disposición del Overlay**:
+  - *🔲 Cuadrícula 2 Columnas (2x2)* [Predeterminado]: Estilo widget compacto (~330px de ancho).
+  - *📱 Vertical (Columna)*: Ideal para laterales o monitores verticales (~165px de ancho).
+  - *📏 Horizontal (Barra)*: Barra tradicional alargada.
+- **👁️ Monedas / Activos Visibles**:
+  - `[✓] ₿ Bitcoin (BTC)`
+  - `[✓] 🐸 Pepe (PEPE)`
+  - `[✓] 📈 Nasdaq 100 (NDX)`
+  - `[✓] 💵 Dólar a Peso (USD/MXN)`
+  *(Puedes ocultar cualquier moneda con un clic. Si solo dejas activas BTC y PEPE, el widget se ajusta automáticamente a su tamaño mínimo).*
 - **📍 Posiciones Rápidas**:
   - Arriba a la Derecha
   - Arriba a la Izquierda
@@ -54,11 +65,11 @@ En la barra de tareas, junto al reloj de Windows, encontrarás un icono circular
   - 10 segundos *(Recomendado)*
   - 30 segundos
   - 60 segundos
-- **🐸 Formato de Pepe (4 dígitos)**:
-  - *4 Dígitos Significativos* (ej. `$0.000004261`) — Predeterminado
-  - *Notación Compacta Subíndice* (ej. `$0.0₅4261`)
+- **🐸 Formato de Pepe**:
+  - *Solo Dígitos Activos* (ej. `427` / `1427`) — Predeterminado
+  - *4 Dígitos Significativos* (ej. `$0.00000427`)
+  - *Notación Compacta Subíndice* (ej. `$0.0₅427`)
   - *4 Decimales Estrictos* (ej. `$0.0000`)
-  - *Micro-Dólares* (ej. `4.2614 µ$`)
 - **🎨 Opacidad**: 100%, 95%, 85%, 70%.
 - **🔄 Actualizar Ahora**: Fuerza una sincronización inmediata.
 - **📁 Abrir Carpeta del Programa**: Abre la carpeta donde reside la aplicación.
