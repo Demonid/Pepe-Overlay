@@ -1,116 +1,79 @@
-# 💸 Money Overlay para Windows (HUD Financiero en Tiempo Real)
+# 💸 Money Overlay para Windows (HUD Financiero + Dashboard)
 
-Un Overlay nativo para Windows moderno, ultra-ligero y de alto rendimiento. Muestra cotizaciones financieras en tiempo real siempre encima de tus ventanas y juegos, **sin interferir con tu ratón** (modo *click-through* 100% transparente a los clics).
-
----
-
-## 🚀 Información Mostrada
-
-1. **₿ Bitcoin (BTC en USD)**: Precio actual **sin decimales** (ej. `$79,622`) y porcentaje de cambio 24h.
-2. **🐸 Pepe (PEPE en USD)**: Muestra directamente los **dígitos activos** sin ceros a la izquierda (ej. si está en `0.00000427` muestra `427`, si sube a `0.00001427` muestra `1427`).
-3. **📈 Nasdaq 100 (NDX)**: Cotización del índice **sin decimales** (ej. `28,958 pts`) y variación diaria.
-4. **💵 USD a MXN**: Tipo de cambio actual de 1 Dólar Estadounidense a Pesos Mexicanos (ej. `$18.71 MXN`).
-5. **🟢 Indicador de Estado**: Punto verde sutil que pulsa en cada sincronización (el reloj de texto ha sido removido a petición).
+Un Overlay nativo para Windows moderno, ultra-ligero y de alto rendimiento. Muestra cotizaciones financieras y cripto en tiempo real siempre encima de tus ventanas y juegos, **sin interferir con tu ratón** (modo *click-through* 100% transparente a los clics), acompañado de un **Dashboard de Control** moderno y limpio.
 
 ---
 
-## 🔒 Modo Click-Through (No interactivo)
+## 📊 Activos Disponibles en Tiempo Real
 
-Por defecto, el overlay utiliza las banderas nativas de la API de Windows `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW`:
-- **Pasa todos los clics a través**: Puedes hacer clic, arrastrar y jugar en cualquier ventana, juego o navegador que esté debajo del overlay. El overlay nunca robará el foco ni bloqueará tus clics.
-- **Siempre visible (*Topmost*)**: Cuenta con un watchdog que garantiza que siempre permanezca sobre otras ventanas.
-- **Limpio en la barra de tareas**: No satura la barra de tareas ni el selector `Alt + Tab`.
+Puedes activar o desactivar cualquiera de estos **8 activos** en tiempo real desde el Dashboard:
 
----
-
-## 🎯 ¿Cómo Moverlo o Cambiar su Posición?
-
-Para posicionar el overlay en tu monitor:
-
-1. **Presiona el atajo global de teclado:**
-   ```
-   Ctrl + Alt + M
-   ```
-   *(También puedes hacer doble clic en el icono verde de la bandeja del sistema o seleccionar "Desbloquear").*
-2. Aparecerá un banner superior azul: **"🔓 MODO MOVER ACTIVO"** y un borde cian brillante.
-3. Haz clic sobre el overlay y **arrástralo libremente** a cualquier parte de tu pantalla o a otro monitor.
-4. Vuelve a presionar **`Ctrl + Alt + M`** para **bloquearlo**. El overlay volverá a ser 100% click-through y recordará automáticamente esa posición para la próxima vez.
+1. **₿ Bitcoin (`BTC/USD`)**: Precio actual sin decimales y variación 24h.
+2. **🐸 Pepe (`PEPE/USD`)**: Soporta 4 formatos (Solo dígitos activos `427`, Subíndice `$0.0₅427`, 4 significativos o 4 decimales).
+3. **Ξ Ethereum (`ETH/USD`)**: Precio en USD y variación 24h.
+4. **◎ Solana (`SOL/USD`)**: Precio en USD y variación 24h.
+5. **📈 Nasdaq 100 (`NDX`)**: Cotización del índice tecnológico de EE.UU. y variación diaria.
+6. **📊 S&P 500 (`SPX`)**: Cotización del índice bursátil S&P 500 y variación diaria.
+7. **💵 Dólar a Peso (`USD/MXN`)**: Tipo de cambio en tiempo real.
+8. **🥇 Oro / Gold (`XAU/USD`)**: Cotización internacional de la onza de oro en USD.
 
 ---
 
-## 🛠️ Menú en la Bandeja del Sistema (System Tray)
+## 🖥️ Nuevo Dashboard (Panel de Control)
 
-En la barra de tareas, junto al reloj de Windows, encontrarás un icono circular verde con el símbolo **`$`**. Haz clic derecho sobre él para acceder a:
+Para abrir el **Dashboard**:
+- Haz **doble clic** sobre el icono verde **`$`** en la bandeja del sistema (junto al reloj de Windows).
+- O haz **clic derecho** en el icono **`$`** y selecciona **`⚙️ Abrir Dashboard (Panel de Control)`**.
+- También se abrirá automáticamente si vuelves a ejecutar `MoneyOverlay.exe` mientras ya está abierto.
 
-- **🔒 Bloquear / 🔓 Desbloquear (Ctrl+Alt+M)**: Alterna entre el modo click-through y el modo movimiento.
-- **🌙 Modo Dormir (Pantalla Gigante) [Ctrl+Alt+D]**: 
-  - Agranda automáticamente el overlay para cubrir casi toda la pantalla (~80% del monitor) y lo centra vertical y horizontalmente.
-  - Diseñado con números gigantes y fondo OLED oscuro de alto contraste para poder ver tus cotizaciones desde la cama o a metros de distancia.
-  - Pulsa **`Ctrl + Alt + D`** nuevamente (o haz clic en el banner superior) para restaurar al instante su tamaño y posición normal.
-- **✨ Modo Minimalista (Solo nombre y precio)**:
-  - Oculta los iconos circulares y los porcentajes de variación 24h.
-  - Deja únicamente el nombre del activo y su cotización en números limpios y nítidos.
-  - Encoge el tamaño total del widget casi a la mitad para ocupar el mínimo espacio posible en tu pantalla.
-- **🔍 Tamaño / Escala**:
-  - **Barra deslizante interactiva** tipo volumen (desde 60% hasta 250%).
-  - **Presets rápidos**: 75% (Mini), 90% (Compacto), 100% (Normal), 125% (Medio), 150% (Grande), 200% (Extra Grande).
-  - *Truco:* Cuando desbloquees el overlay (`Ctrl+Alt+M`), también puedes **girar la rueda del ratón** sobre el overlay para agrandarlo o reducirlo en tiempo real.
-- **📐 Disposición del Overlay**:
-  - *🔲 Cuadrícula 2 Columnas (2x2)* [Predeterminado]: Estilo widget compacto (~330px de ancho).
-  - *📱 Vertical (Columna)*: Ideal para laterales o monitores verticales (~165px de ancho).
-  - *📏 Horizontal (Barra)*: Barra tradicional alargada.
-- **👁️ Monedas / Activos Visibles**:
-  - `[✓] ₿ Bitcoin (BTC)`
-  - `[✓] 🐸 Pepe (PEPE)`
-  - `[✓] 📈 Nasdaq 100 (NDX)`
-  - `[✓] 💵 Dólar a Peso (USD/MXN)`
-  *(Puedes ocultar cualquier moneda con un clic. Si solo dejas activas BTC y PEPE, el widget se ajusta automáticamente a su tamaño mínimo).*
-- **📍 Posiciones Rápidas (Cuadrícula 3x3)**:
-  - Arriba: *Izquierda* | *Centro* | *Derecha*
-  - Centro: *Izquierda* | *Centro de Pantalla (Total)* | *Derecha*
-  - Abajo: *Izquierda* | *Centro* | *Derecha*
-- **⏱️ Intervalo de Actualización**:
-  - 3 segundos
-  - 5 segundos
-  - 10 segundos *(Recomendado)*
-  - 30 segundos
-  - 60 segundos
-- **🐸 Formato de Pepe**:
-  - *Solo Dígitos Activos* (ej. `427` / `1427`) — Predeterminado
-  - *4 Dígitos Significativos* (ej. `$0.00000427`)
-  - *Notación Compacta Subíndice* (ej. `$0.0₅427`)
-  - *4 Decimales Estrictos* (ej. `$0.0000`)
-- **🎨 Opacidad**: 100%, 95%, 85%, 70%.
-- **🔄 Actualizar Ahora**: Fuerza una sincronización inmediata.
-- **🚀 Iniciar automáticamente con Windows**: Activa o desactiva con un clic que el programa arranque solo al encender tu PC (se registra en el Inicio de Windows).
-- **📁 Abrir Carpeta del Programa**: Abre la carpeta donde reside la aplicación.
-- **❌ Salir**: Cierra la aplicación guardando tu configuración.
+### Secciones del Dashboard:
+1. **📊 Activos y Monedas**:
+   - Tarjetas interactivas con interruptores (*Toggle Switches*) y previsualización del precio en vivo de cada activo.
+   - Selector visual del formato de decimales para **PEPE**.
+2. **🎨 Apariencia y Diseño**:
+   - **Disposición del Widget**: *Cuadrícula 2x2*, *Columna Vertical* o *Barra Horizontal*.
+   - **5 Temas Visuales**: *🌑 Obsidiana*, *⬛ OLED Puro*, *💠 Cyber Cian*, *🌿 Esmeralda* y *👻 Fantasma (Sin marco)*.
+   - **Sliders en tiempo real**: Control continuo de **Tamaño / Escala (60% - 250%)** y **Opacidad (25% - 100%)**.
+   - **Nivel de Detalle y Efectos**:
+     - *✨ Modo Ultra Minimalista* (solo nombre y precio).
+     - *🟢 Mostrar/Ocultar Iconos de Monedas*.
+     - *📈 Mostrar/Ocultar Variación 24h (%)*.
+     - *🏷️ Mostrar/Ocultar Encabezado "MONEY OVERLAY"*.
+     - *⚡ Destello de Color (Flash)* verde/rojo cuando un precio sube o baja en vivo.
+3. **📍 Posición en Pantalla**:
+   - **Mapa Interactivo 3x3 del Monitor**: Haz clic en cualquiera de las 9 zonas para anclar el overlay al instante.
+   - Botón directo para desbloquear y arrastrar libremente con el ratón a cualquier coordenada o monitor secundario.
+4. **⚙️ Sistema, Inicio y Atajos**:
+   - **🚀 Iniciar automáticamente al arrancar Windows**: Interruptor directo integrado con el Registro de Windows.
+   - **⏱️ Frecuencia de Sincronización**: `3s`, `5s`, `10s`, `15s`, `30s` o `60s`.
+   - **🛠️ Utilidades**: Abrir carpeta del programa y restaurar valores por defecto.
 
 ---
 
-## 💻 Ejecución y Compilación
+## 🖱️ Menú Rápido en la Bandeja del Sistema (Clic Derecho)
 
-### Ejecutar
-Simplemente haz doble clic en:
-```
-MoneyOverlay.exe
-```
-*(O ejecuta `run.bat`).*
+El menú de clic derecho en el icono **`$`** ahora es minimalista y directo:
+- **⚙️ Abrir Dashboard (Panel de Control)** *(también con doble clic en el icono)*
+- **🔓 Mover Overlay / 🔒 Fijar Overlay (`Ctrl+Alt+M`)**
+- **🌙 Modo Dormir (`Ctrl+Alt+D`)**
+- **🙈 Ocultar / 👁️ Mostrar Overlay (`Ctrl+Alt+H`)**
+- **🔄 Actualizar Cotizaciones**
+- **❌ Salir**
 
-### Iniciar automáticamente con Windows (Opcional)
-Si deseas que el overlay se abra automáticamente cada vez que enciendas tu PC, abre PowerShell en esta carpeta y ejecuta:
-```powershell
-.\create_shortcut.ps1 -Startup
-```
+---
 
-### Recompilar desde el código fuente
-Si deseas modificar el código en `MoneyOverlay.cs` y recompilarlo, ejecuta:
+## ⌨️ Atajos Globales de Teclado
+
+- **`Ctrl + Alt + M`**: Desbloquear para mover con el ratón / Bloquear (*Click-Through*).
+- **`Ctrl + Alt + D`**: Activar / Salir del **Modo Dormir** (Pantalla Gigante centrada para ver de lejos).
+- **`Ctrl + Alt + H`**: Ocultar / Mostrar el overlay al instante.
+
+---
+
+## 💻 Compilación y Ejecución
+
+Para recompilar desde el código fuente (`MoneyOverlay.cs`), ejecuta en PowerShell:
 ```powershell
 .\build.ps1
 ```
-*(No requiere instalar Visual Studio ni SDKs externos; compila en menos de 2 segundos utilizando el compilador nativo de Windows `csc.exe`).*
-
----
-
-## 📋 Archivo de Configuración (`overlay_config.json`)
-La aplicación guarda automáticamente tus preferencias de posición `X`, `Y`, intervalo de refresco, formato de Pepe y opacidad en el archivo `overlay_config.json`.
+*(No requiere instalar SDKs externos; compila en menos de 2 segundos con el compilador nativo de .NET Framework).*
