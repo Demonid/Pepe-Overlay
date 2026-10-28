@@ -1984,13 +1984,15 @@ namespace MoneyOverlay
             this.overlay = overlayWindow;
 
             this.Title = "Money Overlay — Dashboard";
-            this.Width = 860;
-            this.Height = 620;
+            this.Width = Math.Min(1160, SystemParameters.WorkArea.Width * 0.90);
+            this.Height = Math.Min(820, SystemParameters.WorkArea.Height * 0.90);
+            this.MinWidth = 960;
+            this.MinHeight = 680;
             this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             this.WindowStyle = WindowStyle.None;
             this.AllowsTransparency = true;
             this.Background = System.Windows.Media.Brushes.Transparent;
-            this.ResizeMode = ResizeMode.NoResize;
+            this.ResizeMode = ResizeMode.CanResizeWithGrip;
 
             BuildDashboardUI();
 
@@ -2017,11 +2019,18 @@ namespace MoneyOverlay
             Dispatcher.BeginInvoke(new Action(() => UpdateLivePrices(data)));
         }
 
+        private void ToggleMaximize()
+        {
+            this.WindowState = (this.WindowState == WindowState.Maximized)
+                ? WindowState.Normal
+                : WindowState.Maximized;
+        }
+
         private void BuildDashboardUI()
         {
             var rootBorder = new Border
             {
-                CornerRadius = new CornerRadius(16),
+                CornerRadius = new CornerRadius(18),
                 Background = BrushFromHex("#0B0F17"),
                 BorderBrush = BrushFromHex("#1E293B"),
                 BorderThickness = new Thickness(1.5),
@@ -2036,23 +2045,27 @@ namespace MoneyOverlay
             };
 
             var rootGrid = new System.Windows.Controls.Grid();
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) }); // Top Bar
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(82) }); // Top Bar
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Main Area
 
             // -----------------------------------------------------------------
-            // 1. TOP HEADER BAR (Draggable)
+            // 1. TOP HEADER BAR (Draggable + Double-click to Maximize)
             // -----------------------------------------------------------------
             var topBar = new Border
             {
                 Background = BrushFromHex("#0F1521"),
                 BorderBrush = BrushFromHex("#1E293B"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                CornerRadius = new CornerRadius(16, 16, 0, 0),
-                Padding = new Thickness(20, 0, 16, 0)
+                CornerRadius = new CornerRadius(18, 18, 0, 0),
+                Padding = new Thickness(26, 0, 22, 0)
             };
             topBar.MouseLeftButtonDown += (s, e) =>
             {
-                if (e.LeftButton == MouseButtonState.Pressed)
+                if (e.ClickCount == 2)
+                {
+                    ToggleMaximize();
+                }
+                else if (e.LeftButton == MouseButtonState.Pressed)
                 {
                     this.DragMove();
                 }
@@ -2069,15 +2082,15 @@ namespace MoneyOverlay
 
             var logoBadge = new Border
             {
-                Width = 36,
-                Height = 36,
-                CornerRadius = new CornerRadius(10),
+                Width = 46,
+                Height = 46,
+                CornerRadius = new CornerRadius(12),
                 Background = BrushFromHex("#10B981"),
-                Margin = new Thickness(0, 0, 12, 0),
+                Margin = new Thickness(0, 0, 14, 0),
                 Effect = new DropShadowEffect
                 {
                     Color = System.Windows.Media.Color.FromRgb(16, 185, 129),
-                    BlurRadius = 12,
+                    BlurRadius = 14,
                     ShadowDepth = 0,
                     Opacity = 0.55
                 }
@@ -2085,7 +2098,7 @@ namespace MoneyOverlay
             logoBadge.Child = new TextBlock
             {
                 Text = "$",
-                FontSize = 20,
+                FontSize = 25,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
@@ -2098,7 +2111,7 @@ namespace MoneyOverlay
             titleStack.Children.Add(new TextBlock
             {
                 Text = "Money Overlay",
-                FontSize = 16,
+                FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -2106,8 +2119,9 @@ namespace MoneyOverlay
             lastSyncLabel = new TextBlock
             {
                 Text = "Centro de Control • En tiempo real",
-                FontSize = 11,
+                FontSize = 13,
                 Foreground = BrushFromHex("#94A3B8"),
+                Margin = new Thickness(0, 2, 0, 0),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             };
             titleStack.Children.Add(lastSyncLabel);
@@ -2124,14 +2138,19 @@ namespace MoneyOverlay
             };
 
             // Quick Refresh Button
-            var refreshBtn = CreateActionPill("🔄 Actualizar", "#1E293B", "#F8FAFC", () => overlay.TriggerDataFetch());
-            refreshBtn.Margin = new Thickness(0, 0, 8, 0);
+            var refreshBtn = CreateActionPill("🔄 Actualizar Ahora", "#1E293B", "#F8FAFC", () => overlay.TriggerDataFetch());
+            refreshBtn.Margin = new Thickness(0, 0, 12, 0);
             rightHeaderStack.Children.Add(refreshBtn);
 
             // Minimize Button
             var minBtn = CreateWindowControlButton("—", "#1E293B", () => { this.WindowState = WindowState.Minimized; });
             minBtn.Margin = new Thickness(4, 0, 6, 0);
             rightHeaderStack.Children.Add(minBtn);
+
+            // Maximize / Restore Button
+            var maxBtn = CreateWindowControlButton("▢", "#1E293B", () => ToggleMaximize());
+            maxBtn.Margin = new Thickness(0, 0, 6, 0);
+            rightHeaderStack.Children.Add(maxBtn);
 
             // Close Button
             var closeBtn = CreateWindowControlButton("✕", "#EF4444", () => { this.Close(); });
@@ -2148,7 +2167,7 @@ namespace MoneyOverlay
             // 2. BODY AREA (Sidebar + Content Area)
             // -----------------------------------------------------------------
             var bodyGrid = new System.Windows.Controls.Grid();
-            bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(225) });
+            bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(275) });
             bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // Left Sidebar
@@ -2157,8 +2176,8 @@ namespace MoneyOverlay
                 Background = BrushFromHex("#0D121C"),
                 BorderBrush = BrushFromHex("#1E293B"),
                 BorderThickness = new Thickness(0, 0, 1, 0),
-                CornerRadius = new CornerRadius(0, 0, 0, 16),
-                Padding = new Thickness(14, 16, 14, 16)
+                CornerRadius = new CornerRadius(0, 0, 0, 18),
+                Padding = new Thickness(18, 22, 18, 22)
             };
 
             var sidebarDock = new DockPanel { LastChildFill = false };
@@ -2170,7 +2189,7 @@ namespace MoneyOverlay
             navStack.Children.Add(CreateNavButton("Position", "📍", "Posición en Pantalla"));
             navStack.Children.Add(CreateNavButton("System", "⚙️", "Sistema y Atajos"));
 
-            navStack.Children.Add(new Border { Height = 14 });
+            navStack.Children.Add(new Border { Height = 22 });
             navStack.Children.Add(CreateSectionHeader("ACCIONES RÁPIDAS"));
 
             // Quick Toggle: Mover / Fijar
@@ -2195,7 +2214,7 @@ namespace MoneyOverlay
             // Right Content Area
             contentHost = new Border
             {
-                Padding = new Thickness(24, 20, 24, 20)
+                Padding = new Thickness(32, 26, 32, 26)
             };
 
             // Build all 4 tab pages
@@ -2228,7 +2247,7 @@ namespace MoneyOverlay
                 "Elige qué criptomonedas, índices y divisas quieres mostrar en tu overlay en tiempo real."));
 
             // Grid of 2 columns for Asset Toggle Cards
-            var assetsGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 16) };
+            var assetsGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 6, 0, 22) };
 
             assetsGrid.Children.Add(CreateAssetToggleCard("BTC", "₿", "Bitcoin", "BTC / USD • Cripto", "#FF9F0A"));
             assetsGrid.Children.Add(CreateAssetToggleCard("PEPE", "🐸", "Pepe", "PEPE / USD • Meme", "#00E676"));
@@ -2245,7 +2264,7 @@ namespace MoneyOverlay
             var pepeCard = CreateSectionCard("🐸 Formato de Precio para PEPE",
                 "Personaliza cómo se muestran los decimales pequeños de PEPE en el widget.");
 
-            var pepeGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 8, 0, 0) };
+            var pepeGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 0) };
             pepeGrid.Children.Add(CreatePepeFormatOption("Digits", "Solo Dígitos Activos", "Ej: 427 o 1427 (Más limpio)"));
             pepeGrid.Children.Add(CreatePepeFormatOption("Compact", "Subíndice Compacto", "Ej: $0.0₅427 (Notación cripto)"));
             pepeGrid.Children.Add(CreatePepeFormatOption("Sig4", "4 Dígitos Significativos", "Ej: $0.00000427 (Completo)"));
@@ -2266,10 +2285,10 @@ namespace MoneyOverlay
             {
                 Background = BrushFromHex("#131B2E"),
                 BorderBrush = BrushFromHex("#1E293B"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(4),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(18, 15, 18, 15),
+                Margin = new Thickness(6),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
@@ -2278,19 +2297,19 @@ namespace MoneyOverlay
             // Icon Circle
             var iconBadge = new Border
             {
-                Width = 34,
-                Height = 34,
-                CornerRadius = new CornerRadius(17),
+                Width = 46,
+                Height = 46,
+                CornerRadius = new CornerRadius(23),
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, color.R, color.G, color.B)),
                 BorderBrush = new SolidColorBrush(color),
-                BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 10, 0),
+                BorderThickness = new Thickness(1.2),
+                Margin = new Thickness(0, 0, 14, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
             iconBadge.Child = new TextBlock
             {
                 Text = icon,
-                FontSize = 15,
+                FontSize = 20,
                 Foreground = new SolidColorBrush(color),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2313,7 +2332,7 @@ namespace MoneyOverlay
             nameRow.Children.Add(new TextBlock
             {
                 Text = name,
-                FontSize = 13,
+                FontSize = 16,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -2322,10 +2341,10 @@ namespace MoneyOverlay
             var livePrice = new TextBlock
             {
                 Text = "",
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
+                FontSize = 14.5,
+                FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(color),
-                Margin = new Thickness(8, 1, 0, 0),
+                Margin = new Thickness(10, 1, 0, 0),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             };
             assetLivePriceLabels[key] = livePrice;
@@ -2335,8 +2354,9 @@ namespace MoneyOverlay
             infoStack.Children.Add(new TextBlock
             {
                 Text = subtitle,
-                FontSize = 10.5,
-                Foreground = BrushFromHex("#64748B"),
+                FontSize = 12.5,
+                Foreground = BrushFromHex("#94A3B8"),
+                Margin = new Thickness(0, 3, 0, 0),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             });
 
@@ -2358,9 +2378,9 @@ namespace MoneyOverlay
                 Background = BrushFromHex("#0F1523"),
                 BorderBrush = BrushFromHex("#1E293B"),
                 BorderThickness = new Thickness(1.2),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(4),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 12, 16, 12),
+                Margin = new Thickness(6),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
@@ -2368,7 +2388,7 @@ namespace MoneyOverlay
             stack.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = 12,
+                FontSize = 14.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -2376,9 +2396,9 @@ namespace MoneyOverlay
             stack.Children.Add(new TextBlock
             {
                 Text = desc,
-                FontSize = 10.5,
+                FontSize = 12.5,
                 Foreground = BrushFromHex("#94A3B8"),
-                Margin = new Thickness(0, 2, 0, 0),
+                Margin = new Thickness(0, 3, 0, 0),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             });
 
@@ -2407,7 +2427,7 @@ namespace MoneyOverlay
             // 1. Disposición (Layout)
             var layoutCard = CreateSectionCard("📐 Disposición del Widget",
                 "Elige cómo se organizan las tarjetas de tus activos en la pantalla.");
-            var layoutGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 8, 0, 0) };
+            var layoutGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, 0, 0) };
             layoutGrid.Children.Add(CreateSelectableCard("Grid", "🔲 Cuadrícula 2x2", "Compacto en 2 columnas", layoutCardButtons, () => overlay.SetLayoutMode("Grid")));
             layoutGrid.Children.Add(CreateSelectableCard("Vertical", "📱 Columna Vertical", "Ideal para bordes laterales", layoutCardButtons, () => overlay.SetLayoutMode("Vertical")));
             layoutGrid.Children.Add(CreateSelectableCard("Horizontal", "📏 Barra Horizontal", "En una sola fila continua", layoutCardButtons, () => overlay.SetLayoutMode("Horizontal")));
@@ -2417,7 +2437,7 @@ namespace MoneyOverlay
             // 2. Tema Visual
             var themeCard = CreateSectionCard("🎭 Tema Visual",
                 "Cambia el acabado del fondo y los bordes del overlay.");
-            var themeGrid = new UniformGrid { Columns = 5, Margin = new Thickness(0, 8, 0, 0) };
+            var themeGrid = new UniformGrid { Columns = 5, Margin = new Thickness(0, 10, 0, 0) };
             themeGrid.Children.Add(CreateSelectableCard("Obsidian", "🌑 Obsidiana", "Cristal oscuro", themeCardButtons, () => overlay.SetTheme("Obsidian")));
             themeGrid.Children.Add(CreateSelectableCard("OLED", "⬛ OLED Puro", "Negro 100%", themeCardButtons, () => overlay.SetTheme("OLED")));
             themeGrid.Children.Add(CreateSelectableCard("Cyber", "💠 Cyber Cian", "Borde neón azul", themeCardButtons, () => overlay.SetTheme("Cyber")));
@@ -2432,18 +2452,18 @@ namespace MoneyOverlay
             var slidersPanel = (StackPanel)slidersCard.Child;
 
             // Scale Slider Row
-            var scaleHeader = new DockPanel { Margin = new Thickness(0, 6, 0, 4) };
+            var scaleHeader = new DockPanel { Margin = new Thickness(0, 8, 0, 6) };
             scaleHeader.Children.Add(new TextBlock
             {
                 Text = "Tamaño del Overlay (Escala)",
-                FontSize = 12,
+                FontSize = 14.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushFromHex("#E2E8F0")
             });
             scaleValueLabel = new TextBlock
             {
                 Text = "100%",
-                FontSize = 12,
+                FontSize = 15,
                 FontWeight = FontWeights.Bold,
                 Foreground = BrushFromHex("#10B981"),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Right
@@ -2459,7 +2479,7 @@ namespace MoneyOverlay
                 Value = 100,
                 TickFrequency = 5,
                 IsSnapToTickEnabled = true,
-                Margin = new Thickness(0, 0, 0, 12),
+                Margin = new Thickness(0, 0, 0, 16),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
             scaleSlider.ValueChanged += (s, e) =>
@@ -2472,18 +2492,18 @@ namespace MoneyOverlay
             slidersPanel.Children.Add(scaleSlider);
 
             // Opacity Slider Row
-            var opHeader = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+            var opHeader = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
             opHeader.Children.Add(new TextBlock
             {
                 Text = "Opacidad del Fondo y Texto",
-                FontSize = 12,
+                FontSize = 14.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushFromHex("#E2E8F0")
             });
             opacityValueLabel = new TextBlock
             {
                 Text = "92%",
-                FontSize = 12,
+                FontSize = 15,
                 FontWeight = FontWeights.Bold,
                 Foreground = BrushFromHex("#38BDF8"),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Right
@@ -2588,10 +2608,10 @@ namespace MoneyOverlay
                 Background = BrushFromHex("#090D16"),
                 BorderBrush = BrushFromHex("#334155"),
                 BorderThickness = new Thickness(2),
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(14),
-                Margin = new Thickness(0, 12, 0, 8),
-                Height = 230
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(18),
+                Margin = new Thickness(0, 14, 0, 10),
+                Height = 320
             };
 
             var grid3x3 = new UniformGrid { Rows = 3, Columns = 3 };
@@ -2611,9 +2631,9 @@ namespace MoneyOverlay
             currentPosSummaryText = new TextBlock
             {
                 Text = "Posición actual: Arriba Derecha",
-                FontSize = 12,
+                FontSize = 14,
                 Foreground = BrushFromHex("#94A3B8"),
-                Margin = new Thickness(2, 4, 0, 0)
+                Margin = new Thickness(4, 6, 0, 0)
             };
             ((StackPanel)monitorCard.Child).Children.Add(currentPosSummaryText);
 
@@ -2626,11 +2646,11 @@ namespace MoneyOverlay
             var dragBtnRow = new StackPanel
             {
                 Orientation = System.Windows.Controls.Orientation.Horizontal,
-                Margin = new Thickness(0, 10, 0, 0)
+                Margin = new Thickness(0, 12, 0, 0)
             };
 
             var unlockMoveBtn = CreateActionPill("🔓 Desbloquear / Fijar con el Ratón (Ctrl+Alt+M)", "#0E7490", "#FFFFFF", () => overlay.ToggleLockMode());
-            unlockMoveBtn.Padding = new Thickness(16, 9, 16, 9);
+            unlockMoveBtn.Padding = new Thickness(20, 12, 20, 12);
             dragBtnRow.Children.Add(unlockMoveBtn);
 
             ((StackPanel)dragCard.Child).Children.Add(dragBtnRow);
@@ -2646,16 +2666,16 @@ namespace MoneyOverlay
             {
                 Background = BrushFromHex("#131B2E"),
                 BorderBrush = BrushFromHex("#1E293B"),
-                BorderThickness = new Thickness(1.2),
-                CornerRadius = new CornerRadius(8),
-                Margin = new Thickness(5),
+                BorderThickness = new Thickness(1.4),
+                CornerRadius = new CornerRadius(10),
+                Margin = new Thickness(6),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
             cell.Child = new TextBlock
             {
                 Text = label,
-                FontSize = 12,
+                FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = System.Windows.Media.Brushes.White,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
@@ -2701,7 +2721,7 @@ namespace MoneyOverlay
             // 2. Intervalo de Actualización
             var intervalCard = CreateSectionCard("⏱️ Frecuencia de Sincronización",
                 "Cada cuántos segundos se consultan los precios en tiempo real.");
-            var intGrid = new UniformGrid { Columns = 6, Margin = new Thickness(0, 8, 0, 0) };
+            var intGrid = new UniformGrid { Columns = 6, Margin = new Thickness(0, 10, 0, 0) };
             int[] intervals = new int[] { 3, 5, 10, 15, 30, 60 };
             for (int i = 0; i < intervals.Length; i++)
             {
@@ -2726,15 +2746,15 @@ namespace MoneyOverlay
             var toolsRow = new StackPanel
             {
                 Orientation = System.Windows.Controls.Orientation.Horizontal,
-                Margin = new Thickness(0, 10, 0, 0)
+                Margin = new Thickness(0, 12, 0, 0)
             };
 
             var openFolderBtn = CreateActionPill("📁 Abrir Carpeta del Programa", "#1E293B", "#F8FAFC", () =>
             {
                 System.Diagnostics.Process.Start("explorer.exe", AppDomain.CurrentDomain.BaseDirectory);
             });
-            openFolderBtn.Padding = new Thickness(14, 8, 14, 8);
-            openFolderBtn.Margin = new Thickness(0, 0, 10, 0);
+            openFolderBtn.Padding = new Thickness(18, 10, 18, 10);
+            openFolderBtn.Margin = new Thickness(0, 0, 12, 0);
             toolsRow.Children.Add(openFolderBtn);
 
             var resetBtn = CreateActionPill("🔄 Restaurar Valores por Defecto", "#7F1D1D", "#FECACA", () =>
@@ -2749,7 +2769,7 @@ namespace MoneyOverlay
                     overlay.ResetToDefaults();
                 }
             });
-            resetBtn.Padding = new Thickness(14, 8, 14, 8);
+            resetBtn.Padding = new Thickness(18, 10, 18, 10);
             toolsRow.Children.Add(resetBtn);
 
             ((StackPanel)toolsCard.Child).Children.Add(toolsRow);
@@ -2766,16 +2786,16 @@ namespace MoneyOverlay
                 Background = BrushFromHex("#0F1523"),
                 BorderBrush = BrushFromHex("#1E293B"),
                 BorderThickness = new Thickness(1.2),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(8, 10, 8, 10),
-                Margin = new Thickness(4),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 14, 12, 14),
+                Margin = new Thickness(5),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
             btn.Child = new TextBlock
             {
                 Text = seconds + " seg",
-                FontSize = 12,
+                FontSize = 14.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center
@@ -2793,21 +2813,21 @@ namespace MoneyOverlay
 
         private UIElement CreateHotkeyRow(string keys, string desc)
         {
-            var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
             var badge = new Border
             {
                 Background = BrushFromHex("#0F172A"),
                 BorderBrush = BrushFromHex("#334155"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 0, 12, 0),
-                Width = 125
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 6, 12, 6),
+                Margin = new Thickness(0, 0, 14, 0),
+                Width = 145
             };
             badge.Child = new TextBlock
             {
                 Text = keys,
-                FontSize = 11.5,
+                FontSize = 13.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = BrushFromHex("#38BDF8"),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center
@@ -2818,7 +2838,7 @@ namespace MoneyOverlay
             row.Children.Add(new TextBlock
             {
                 Text = desc,
-                FontSize = 12,
+                FontSize = 14,
                 Foreground = BrushFromHex("#CBD5E1"),
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -2980,7 +3000,7 @@ namespace MoneyOverlay
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Padding = new Thickness(0, 0, 6, 0)
+                Padding = new Thickness(0, 0, 8, 0)
             };
         }
 
@@ -2989,10 +3009,10 @@ namespace MoneyOverlay
             return new TextBlock
             {
                 Text = text,
-                FontSize = 10,
+                FontSize = 11.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = BrushFromHex("#64748B"),
-                Margin = new Thickness(8, 4, 0, 6),
+                Margin = new Thickness(10, 6, 0, 8),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             };
         }
@@ -3001,10 +3021,10 @@ namespace MoneyOverlay
         {
             var btn = new Border
             {
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(3, 0, 0, 0),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(0, 2, 0, 2),
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(3.5, 0, 0, 0),
+                Padding = new Thickness(15, 13, 15, 13),
+                Margin = new Thickness(0, 3, 0, 3),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Background = System.Windows.Media.Brushes.Transparent
             };
@@ -3013,15 +3033,15 @@ namespace MoneyOverlay
             stack.Children.Add(new TextBlock
             {
                 Text = icon,
-                FontSize = 14,
-                Margin = new Thickness(0, 0, 10, 0),
+                FontSize = 17,
+                Margin = new Thickness(0, 0, 12, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI Emoji, Segoe UI")
             });
             stack.Children.Add(new TextBlock
             {
                 Text = label,
-                FontSize = 13,
+                FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushFromHex("#F1F5F9"),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -3041,17 +3061,17 @@ namespace MoneyOverlay
             {
                 Background = BrushFromHex("#131B2E"),
                 BorderBrush = BrushFromHex("#1E293B"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(0, 3, 0, 3),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(14, 12, 14, 12),
+                Margin = new Thickness(0, 4, 0, 4),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
             labelBlock = new TextBlock
             {
                 Text = icon + " " + label,
-                FontSize = 12,
+                FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -3064,11 +3084,11 @@ namespace MoneyOverlay
 
         private UIElement CreatePageTitle(string title, string subtitle)
         {
-            var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
             stack.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = 19,
+                FontSize = 23,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -3076,9 +3096,9 @@ namespace MoneyOverlay
             stack.Children.Add(new TextBlock
             {
                 Text = subtitle,
-                FontSize = 12,
+                FontSize = 14,
                 Foreground = BrushFromHex("#94A3B8"),
-                Margin = new Thickness(0, 3, 0, 0),
+                Margin = new Thickness(0, 4, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             });
@@ -3091,17 +3111,17 @@ namespace MoneyOverlay
             {
                 Background = BrushFromHex("#111726"),
                 BorderBrush = BrushFromHex("#1E293B"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(16, 14, 16, 14),
-                Margin = new Thickness(0, 0, 0, 14)
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(22, 18, 22, 18),
+                Margin = new Thickness(0, 0, 0, 18)
             };
 
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = 13.5,
+                FontSize = 16.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -3111,9 +3131,9 @@ namespace MoneyOverlay
                 stack.Children.Add(new TextBlock
                 {
                     Text = subtitle,
-                    FontSize = 11.5,
+                    FontSize = 13.5,
                     Foreground = BrushFromHex("#94A3B8"),
-                    Margin = new Thickness(0, 2, 0, 6),
+                    Margin = new Thickness(0, 3, 0, 8),
                     TextWrapping = TextWrapping.Wrap,
                     FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
                 });
@@ -3130,9 +3150,9 @@ namespace MoneyOverlay
                 Background = BrushFromHex("#0F1523"),
                 BorderBrush = BrushFromHex("#1E293B"),
                 BorderThickness = new Thickness(1.2),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(4),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(14, 12, 14, 12),
+                Margin = new Thickness(5),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
@@ -3140,7 +3160,7 @@ namespace MoneyOverlay
             stack.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = 12,
+                FontSize = 14,
                 FontWeight = FontWeights.Bold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -3148,9 +3168,9 @@ namespace MoneyOverlay
             stack.Children.Add(new TextBlock
             {
                 Text = subtitle,
-                FontSize = 10,
+                FontSize = 12,
                 Foreground = BrushFromHex("#94A3B8"),
-                Margin = new Thickness(0, 2, 0, 0),
+                Margin = new Thickness(0, 3, 0, 0),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             });
 
@@ -3166,10 +3186,10 @@ namespace MoneyOverlay
             {
                 Background = BrushFromHex("#0D1320"),
                 BorderBrush = BrushFromHex("#1E293B"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 9, 12, 9),
-                Margin = new Thickness(0, 6, 0, 0),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 13, 16, 13),
+                Margin = new Thickness(0, 8, 0, 0),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
 
@@ -3178,11 +3198,11 @@ namespace MoneyOverlay
             DockPanel.SetDock(sw, Dock.Right);
             dock.Children.Add(sw);
 
-            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
             textStack.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = 12.5,
+                FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = System.Windows.Media.Brushes.White,
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
@@ -3190,10 +3210,10 @@ namespace MoneyOverlay
             textStack.Children.Add(new TextBlock
             {
                 Text = subtitle,
-                FontSize = 10.5,
+                FontSize = 12.5,
                 Foreground = BrushFromHex("#94A3B8"),
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 0),
+                Margin = new Thickness(0, 3, 0, 0),
                 FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
             });
 
@@ -3208,19 +3228,19 @@ namespace MoneyOverlay
         {
             track = new Border
             {
-                Width = 40,
-                Height = 22,
-                CornerRadius = new CornerRadius(11),
+                Width = 50,
+                Height = 28,
+                CornerRadius = new CornerRadius(14),
                 Background = BrushFromHex("#334155"),
-                Padding = new Thickness(3),
+                Padding = new Thickness(4),
                 VerticalAlignment = VerticalAlignment.Center
             };
 
             thumb = new Border
             {
-                Width = 16,
-                Height = 16,
-                CornerRadius = new CornerRadius(8),
+                Width = 20,
+                Height = 20,
+                CornerRadius = new CornerRadius(10),
                 Background = System.Windows.Media.Brushes.White,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Left
             };
@@ -3241,7 +3261,7 @@ namespace MoneyOverlay
             if (card == null) return;
             card.BorderBrush = selected ? BrushFromHex(accentHex) : BrushFromHex("#1E293B");
             card.Background = selected ? BrushFromHex("#17253B") : BrushFromHex("#0F1523");
-            card.BorderThickness = new Thickness(selected ? 1.6 : 1.0);
+            card.BorderThickness = new Thickness(selected ? 1.8 : 1.2);
         }
 
         private Border CreateActionPill(string text, string bgHex, string fgHex, Action onClick)
@@ -3250,15 +3270,15 @@ namespace MoneyOverlay
             {
                 Background = BrushFromHex(bgHex),
                 BorderBrush = BrushFromHex("#334155"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 6, 12, 6),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 9, 16, 9),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
             btn.Child = new TextBlock
             {
                 Text = text,
-                FontSize = 11.5,
+                FontSize = 13.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushFromHex(fgHex),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -3276,16 +3296,16 @@ namespace MoneyOverlay
         {
             var btn = new Border
             {
-                Width = 30,
-                Height = 30,
-                CornerRadius = new CornerRadius(8),
+                Width = 36,
+                Height = 36,
+                CornerRadius = new CornerRadius(10),
                 Background = BrushFromHex("#161F30"),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
             btn.Child = new TextBlock
             {
                 Text = symbol,
-                FontSize = 12,
+                FontSize = 14,
                 FontWeight = FontWeights.Bold,
                 Foreground = BrushFromHex("#CBD5E1"),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
