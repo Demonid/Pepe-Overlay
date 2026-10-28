@@ -82,6 +82,7 @@ En la barra de tareas, junto al reloj de Windows, encontrarás un icono circular
   - *4 Decimales Estrictos* (ej. `$0.0000`)
 - **🎨 Opacidad**: 100%, 95%, 85%, 70%.
 - **🔄 Actualizar Ahora**: Fuerza una sincronización inmediata.
+- **🚀 Iniciar automáticamente con Windows**: Activa o desactiva con un clic que el programa arranque solo al encender tu PC (se registra en el Inicio de Windows).
 - **📁 Abrir Carpeta del Programa**: Abre la carpeta donde reside la aplicación.
 - **❌ Salir**: Cierra la aplicación guardando tu configuración.
 

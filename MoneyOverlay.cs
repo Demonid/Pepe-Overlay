@@ -18,6 +18,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
+using Microsoft.Win32;
 
 namespace MoneyOverlay
 {
@@ -37,6 +38,7 @@ namespace MoneyOverlay
         public bool SleepMode { get; set; }
         public bool MinimalistMode { get; set; }
         public string PositionPreset { get; set; }
+        public bool StartWithWindows { get; set; }
 
         public OverlayConfig()
         {
@@ -54,6 +56,7 @@ namespace MoneyOverlay
             SleepMode = false;
             MinimalistMode = false;
             PositionPreset = "TopRight";
+            StartWithWindows = false;
         }
     }
 
@@ -115,6 +118,8 @@ namespace MoneyOverlay
         private double preSleepX = -1;
         private double preSleepY = -1;
         private double preSleepScale = 1.0;
+        private string preSleepLayout = "Grid";
+        private bool preSleepMinimalist = false;
 
         private IntPtr hwnd;
         private OverlayConfig config;
@@ -153,11 +158,15 @@ namespace MoneyOverlay
         private Border mxnChangeBadge;
 
         // Tray Icon & Menu Items
+        private const string RUN_REGISTRY_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string APP_REGISTRY_NAME = "MoneyOverlay";
+
         private NotifyIcon trayIcon;
         private System.Windows.Forms.ContextMenuStrip trayMenu;
         private ToolStripMenuItem lockMenuItem;
         private ToolStripMenuItem sleepMenuItem;
         private ToolStripMenuItem minimalistMenuItem;
+        private ToolStripMenuItem autoStartMenuItem;
         private ToolStripMenuItem layoutGridItem;
         private ToolStripMenuItem layoutVerticalItem;
         private ToolStripMenuItem layoutHorizontalItem;
@@ -233,7 +242,7 @@ namespace MoneyOverlay
             // Enable mouse drag when unlocked
             this.MouseDown += (s, e) =>
             {
-                if (!isLocked && e.LeftButton == MouseButtonState.Pressed)
+                if (!isLocked && !isSleepMode && e.LeftButton == MouseButtonState.Pressed)
                 {
                     this.DragMove();
                     config.PositionPreset = "Custom";
@@ -254,6 +263,8 @@ namespace MoneyOverlay
                     SetScale(newScale);
                 }
             };
+
+            this.SizeChanged += OnWindowSizeChanged;
         }
 
         private void BuildUI()
@@ -717,48 +728,117 @@ namespace MoneyOverlay
             if (save) SaveConfig();
         }
 
+        private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (isSleepMode && e.NewSize.Width > 0 && e.NewSize.Height > 0)
+            {
+                double screenW = SystemParameters.PrimaryScreenWidth;
+                double screenH = SystemParameters.PrimaryScreenHeight;
+                this.Left = Math.Max(0, (screenW - e.NewSize.Width) / 2);
+                this.Top = Math.Max(0, (screenH - e.NewSize.Height) / 2);
+            }
+        }
+
         public void ToggleSleepMode()
         {
             isSleepMode = !isSleepMode;
             if (isSleepMode)
             {
-                // Save pre-sleep position and scale
+                // 1. Save pre-sleep state
                 preSleepX = this.Left;
                 preSleepY = this.Top;
                 preSleepScale = config.Scale;
+                preSleepLayout = config.LayoutMode ?? "Grid";
+                preSleepMinimalist = config.MinimalistMode;
 
-                double screenW = SystemParameters.PrimaryScreenWidth;
-                double screenH = SystemParameters.PrimaryScreenHeight;
+                // 2. Clear edge constraints so window has full room to measure and expand
+                this.Left = 0;
+                this.Top = 0;
 
-                // Base unscaled dimensions
-                double curScale = config.Scale > 0 ? config.Scale : 1.0;
-                double baseW = (this.ActualWidth > 0 ? this.ActualWidth : 330) / curScale;
-                double baseH = (this.ActualHeight > 0 ? this.ActualHeight : 95) / curScale;
-
-                double fitScaleW = (screenW * 0.82) / baseW;
-                double fitScaleH = (screenH * 0.72) / baseH;
-                double giantScale = Math.Min(fitScaleW, fitScaleH);
-                giantScale = Math.Max(2.0, Math.Min(giantScale, 5.0));
-
-                ApplyScale(giantScale);
-
-                this.UpdateLayout();
-                this.Left = Math.Max(10, (screenW - this.ActualWidth) / 2);
-                this.Top = Math.Max(10, (screenH - this.ActualHeight) / 2);
+                // 3. For sleep mode, switch to Grid layout (2 balanced columns) and full badges
+                config.LayoutMode = "Grid";
+                config.MinimalistMode = false;
+                ApplyMinimalistMode();
 
                 sleepHeader.Visibility = Visibility.Visible;
                 outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(248, 8, 10, 15)); // Deep OLED dark
                 outerBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(140, 99, 102, 241)); // Soft Indigo glow
+
+                RebuildLayout();
+
+                // 4. Measure base dimensions cleanly at 1.0 scale
+                scaleTransform.ScaleX = 1.0;
+                scaleTransform.ScaleY = 1.0;
+                outerBorder.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+
+                double baseW = outerBorder.DesiredSize.Width > 0 ? outerBorder.DesiredSize.Width : 350;
+                double baseH = outerBorder.DesiredSize.Height > 0 ? outerBorder.DesiredSize.Height : 220;
+
+                double screenW = SystemParameters.PrimaryScreenWidth;
+                double screenH = SystemParameters.PrimaryScreenHeight;
+
+                // 5. Calculate giant scale to comfortably fill the screen
+                double fitScaleW = (screenW * 0.82) / baseW;
+                double fitScaleH = (screenH * 0.78) / baseH;
+                double giantScale = Math.Min(fitScaleW, fitScaleH);
+                giantScale = Math.Max(1.6, Math.Min(giantScale, 5.0));
+
+                ApplyScale(giantScale);
+
+                // 6. Center window immediately
+                outerBorder.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                this.UpdateLayout();
+
+                double scaledW = outerBorder.DesiredSize.Width > 0 ? outerBorder.DesiredSize.Width : this.ActualWidth;
+                double scaledH = outerBorder.DesiredSize.Height > 0 ? outerBorder.DesiredSize.Height : this.ActualHeight;
+
+                this.Left = Math.Max(0, (screenW - scaledW) / 2);
+                this.Top = Math.Max(0, (screenH - scaledH) / 2);
+
+                // 7. Verify center on dispatcher loaded
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(CenterSleepWindow));
             }
             else
             {
+                // Restore pre-sleep UI
                 sleepHeader.Visibility = Visibility.Collapsed;
                 outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(235, 13, 17, 23));
                 outerBorder.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(160, 48, 54, 69));
 
+                config.LayoutMode = preSleepLayout;
+                config.MinimalistMode = preSleepMinimalist;
+                ApplyMinimalistMode();
+                RebuildLayout();
+
                 ApplyScale(preSleepScale > 0 ? preSleepScale : 1.0);
-                RepositionWindow();
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
+
+                if (config.PositionPreset == "Custom" && preSleepX >= 0 && preSleepY >= 0)
+                {
+                    this.Left = preSleepX;
+                    this.Top = preSleepY;
+                    EnsureVisibleOnScreen();
+                }
+                else
+                {
+                    RepositionWindow();
+                }
+
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (!isSleepMode)
+                    {
+                        if (config.PositionPreset == "Custom" && preSleepX >= 0 && preSleepY >= 0)
+                        {
+                            this.Left = preSleepX;
+                            this.Top = preSleepY;
+                            EnsureVisibleOnScreen();
+                        }
+                        else
+                        {
+                            RepositionWindow();
+                        }
+                    }
+                }));
             }
 
             if (sleepMenuItem != null)
@@ -766,6 +846,25 @@ namespace MoneyOverlay
                 sleepMenuItem.Checked = isSleepMode;
             }
             SaveConfig();
+        }
+
+        private void CenterSleepWindow()
+        {
+            if (!isSleepMode) return;
+
+            this.UpdateLayout();
+
+            double screenW = SystemParameters.PrimaryScreenWidth;
+            double screenH = SystemParameters.PrimaryScreenHeight;
+
+            double w = this.ActualWidth > 0 ? this.ActualWidth : outerBorder.DesiredSize.Width;
+            double h = this.ActualHeight > 0 ? this.ActualHeight : outerBorder.DesiredSize.Height;
+
+            if (w > 0 && h > 0)
+            {
+                this.Left = Math.Max(0, (screenW - w) / 2);
+                this.Top = Math.Max(0, (screenH - h) / 2);
+            }
         }
 
         public void ToggleMinimalistMode()
@@ -1336,7 +1435,11 @@ namespace MoneyOverlay
             // 11. Actualizar Ahora
             trayMenu.Items.Add(new ToolStripMenuItem("🔄 Actualizar Ahora", null, (s, e) => TriggerDataFetch()));
 
-            // 12. Carpeta del Programa
+            // 12. Iniciar automáticamente con Windows
+            autoStartMenuItem = new ToolStripMenuItem("🚀 Iniciar automáticamente con Windows", null, (s, e) => ToggleAutoStart());
+            trayMenu.Items.Add(autoStartMenuItem);
+
+            // 13. Carpeta del Programa
             trayMenu.Items.Add(new ToolStripMenuItem("📁 Abrir Carpeta del Programa", null, (s, e) =>
             {
                 System.Diagnostics.Process.Start("explorer.exe", AppDomain.CurrentDomain.BaseDirectory);
@@ -1344,7 +1447,7 @@ namespace MoneyOverlay
 
             trayMenu.Items.Add(new ToolStripSeparator());
 
-            // 13. Salir
+            // 14. Salir
             trayMenu.Items.Add(new ToolStripMenuItem("❌ Salir", null, (s, e) =>
             {
                 SaveConfig();
@@ -1460,6 +1563,7 @@ namespace MoneyOverlay
             if (assetMxnItem != null) assetMxnItem.Checked = config.ShowUsdMxn;
             if (sleepMenuItem != null) sleepMenuItem.Checked = isSleepMode;
             if (minimalistMenuItem != null) minimalistMenuItem.Checked = config.MinimalistMode;
+            if (autoStartMenuItem != null) autoStartMenuItem.Checked = IsStartWithWindowsEnabled();
 
             string pos = config.PositionPreset ?? "TopRight";
             if (posTopLeftItem != null) posTopLeftItem.Checked = (pos == "TopLeft");
@@ -1501,7 +1605,11 @@ namespace MoneyOverlay
 
         private void RepositionWindow()
         {
-            if (isSleepMode) return;
+            if (isSleepMode)
+            {
+                CenterSleepWindow();
+                return;
+            }
 
             this.UpdateLayout();
 
@@ -1588,6 +1696,91 @@ namespace MoneyOverlay
             this.Opacity = op;
             SaveConfig();
         }
+
+        private bool IsStartWithWindowsEnabled()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RUN_REGISTRY_KEY, false))
+                {
+                    if (key != null && key.GetValue(APP_REGISTRY_NAME) != null)
+                    {
+                        return true;
+                    }
+                }
+                string startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                string shortcutPath = System.IO.Path.Combine(startupFolder, "MoneyOverlay.lnk");
+                if (File.Exists(shortcutPath))
+                {
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private void SetStartWithWindows(bool enable, bool save = true)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RUN_REGISTRY_KEY, true))
+                {
+                    if (key != null)
+                    {
+                        if (enable)
+                        {
+                            string exePath = System.Windows.Forms.Application.ExecutablePath;
+                            key.SetValue(APP_REGISTRY_NAME, "\"" + exePath + "\"");
+                        }
+                        else
+                        {
+                            key.DeleteValue(APP_REGISTRY_NAME, false);
+                        }
+                    }
+                }
+
+                // Si se desactiva, eliminar también cualquier acceso directo previo en la carpeta Inicio
+                if (!enable)
+                {
+                    string startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                    string shortcutPath = System.IO.Path.Combine(startupFolder, "MoneyOverlay.lnk");
+                    if (File.Exists(shortcutPath))
+                    {
+                        File.Delete(shortcutPath);
+                    }
+                }
+
+                config.StartWithWindows = enable;
+                UpdateTrayMenuChecks();
+                if (save)
+                {
+                    SaveConfig();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Windows.Forms.MessageBox.Show(
+                    "No se pudo cambiar la configuración de inicio automático:\n" + ex.Message,
+                    "Money Overlay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void ToggleAutoStart()
+        {
+            bool newState = !IsStartWithWindowsEnabled();
+            SetStartWithWindows(newState, true);
+
+            if (trayIcon != null)
+            {
+                trayIcon.ShowBalloonTip(
+                    2500,
+                    "Money Overlay",
+                    newState
+                        ? "✅ Se iniciará automáticamente junto con Windows."
+                        : "❌ Inicio automático con Windows desactivado.",
+                    ToolTipIcon.Info);
+            }
+        }
         #endregion
 
         #region Config Persistence
@@ -1619,18 +1812,27 @@ namespace MoneyOverlay
                         config.ShowNdx = true;
                         config.ShowUsdMxn = true;
                     }
+                    if (config.StartWithWindows)
+                    {
+                        SetStartWithWindows(true, false);
+                    }
+                    else
+                    {
+                        config.StartWithWindows = IsStartWithWindowsEnabled();
+                    }
                     return;
                 }
             }
             catch { }
             config = new OverlayConfig();
+            config.StartWithWindows = IsStartWithWindowsEnabled();
         }
 
         private void SaveConfig()
         {
             try
             {
-                if (!isSleepMode)
+                if (!isSleepMode && !double.IsNaN(this.Left) && !double.IsNaN(this.Top))
                 {
                     config.X = this.Left;
                     config.Y = this.Top;
