@@ -30,7 +30,11 @@ Para abrir el **Dashboard**:
 1. **📊 Activos y Monedas**:
    - Tarjetas interactivas con interruptores (*Toggle Switches*) y previsualización del precio en vivo de cada activo.
    - Selector visual del formato de decimales para **PEPE**.
-2. **🎨 Apariencia y Diseño**:
+2. **🔔 Alarmas y Oportunidades de Trading**:
+   - **🎯 Alarmas de Entrada (Compra `<=`) y Salida (Venta `>=`)**: Configura precios objetivo para cualquier activo con botones rápidos (`-10%`, `-5%`, `-2%`, `+2%`, `+5%`, `+10%`) y soporte inteligente para dígitos activos de **PEPE** (ej. escribir `410` o `0.00000410`).
+   - **⚡ Detector Automático de Movimientos Bruscos**: Vigila caídas bruscas (oportunidades de entrada/rebote) y subidas explosivas (toma de ganancias) con sensibilidad configurable (`±3%`, `±5%`, `±8%`, `±10%`, `±15%`, `±20%`) en ventanas de **15 min**, **1 hora**, **4 horas** o **24 horas**, precargando velas históricas de Binance desde el arranque.
+   - **🚨 Sirena Despertador + Ventana Emergente con Botón Gigante de Apagado**: Audio sintetizado en memoria en bucle continuo (*Sirena Despertador*, *Pulso Trading* o *Radar Suave*) hasta que apagues la alarma en pantalla o con **`Ctrl + Alt + S`**.
+3. **🎨 Apariencia y Diseño**:
    - **Disposición del Widget**: *Cuadrícula 2x2*, *Columna Vertical* o *Barra Horizontal*.
    - **5 Temas Visuales**: *🌑 Obsidiana*, *⬛ OLED Puro*, *💠 Cyber Cian*, *🌿 Esmeralda* y *👻 Fantasma (Sin marco)*.
    - **Sliders en tiempo real**: Control continuo de **Tamaño / Escala (60% - 250%)** y **Opacidad (25% - 100%)**.
@@ -64,6 +68,7 @@ El menú de clic derecho en el icono **`$`** ahora es minimalista y directo:
 
 ## ⌨️ Atajos Globales de Teclado
 
+- **`Ctrl + Alt + S`**: **🔕 Apagar inmediatamente la alarma sonora de trading**.
 - **`Ctrl + Alt + M`**: Desbloquear para mover con el ratón / Bloquear (*Click-Through*).
 - **`Ctrl + Alt + D`**: Activar / Salir del **Modo Dormir** (Pantalla Gigante centrada para ver de lejos).
 - **`Ctrl + Alt + H`**: Ocultar / Mostrar el overlay al instante.
