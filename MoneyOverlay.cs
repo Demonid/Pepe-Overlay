@@ -2239,6 +2239,63 @@ namespace MoneyOverlay
             return true;
         }
 
+        public bool GetTimeframeRadarMetrics(string key, int winMinutes, decimal thresholdPct,
+            out decimal curPrice, out decimal maxInWin, out decimal minInWin,
+            out decimal buyTriggerPrice, out decimal sellTriggerPrice,
+            out decimal pctToBuy, out decimal pctToSell)
+        {
+            curPrice = GetAssetPrice(lastMarketData, key);
+            maxInWin = curPrice;
+            minInWin = curPrice;
+            buyTriggerPrice = 0m;
+            sellTriggerPrice = 0m;
+            pctToBuy = 0m;
+            pctToSell = 0m;
+
+            if (curPrice <= 0m) return false;
+
+            DateTime now = DateTime.Now;
+            lock (priceHistory)
+            {
+                if (priceHistory.ContainsKey(key))
+                {
+                    DateTime winStart = now.AddMinutes(-winMinutes);
+                    var samples = priceHistory[key];
+                    for (int s = 0; s < samples.Count; s++)
+                    {
+                        if (samples[s].Timestamp >= winStart && samples[s].Price > 0m)
+                        {
+                            if (samples[s].Price > maxInWin) maxInWin = samples[s].Price;
+                            if (samples[s].Price < minInWin) minInWin = samples[s].Price;
+                        }
+                    }
+                }
+            }
+
+            if (winMinutes >= 1440 && lastMarketData != null)
+            {
+                decimal chg24 = GetAsset24hChange(lastMarketData, key);
+                if (chg24 > 0m)
+                {
+                    decimal approxOpen = curPrice / (1m + (chg24 / 100m));
+                    if (approxOpen < minInWin) minInWin = approxOpen;
+                }
+                else if (chg24 < 0m)
+                {
+                    decimal approxOpen = curPrice / (1m + (chg24 / 100m));
+                    if (approxOpen > maxInWin) maxInWin = approxOpen;
+                }
+            }
+
+            buyTriggerPrice = maxInWin * (1m - (thresholdPct / 100m));
+            sellTriggerPrice = minInWin * (1m + (thresholdPct / 100m));
+
+            pctToBuy = ((buyTriggerPrice - curPrice) / curPrice) * 100m;
+            pctToSell = ((sellTriggerPrice - curPrice) / curPrice) * 100m;
+
+            return true;
+        }
+
         private void EvaluateTradingAlarmsAndVolatility(MarketData data)
         {
             if (data == null || !data.Success) return;
@@ -3011,6 +3068,11 @@ namespace MoneyOverlay
         private Dictionary<decimal, Border> thresh4hButtons = new Dictionary<decimal, Border>();
         private Dictionary<decimal, Border> thresh24hButtons = new Dictionary<decimal, Border>();
 
+        // Monitoreo en Vivo de Precios Gatillo del Radar
+        private int selectedRadarInspectWindow = 15; // 15, 60, 240, 1440
+        private Dictionary<int, Border> radarInspectWindowButtons = new Dictionary<int, Border>();
+        private StackPanel liveTriggersContainerStack;
+
         private Dictionary<string, Border> soundStyleButtons = new Dictionary<string, Border>();
         private StackPanel alertHistoryStack;
 
@@ -3698,6 +3760,66 @@ namespace MoneyOverlay
                 }));
 
             stack.Children.Add(volCard);
+
+            // -----------------------------------------------------------------
+            // CARD 1B: MONITOREO EN VIVO: PRECIOS GATILLO DEL RADAR Y DISTANCIA AL OBJETIVO
+            // -----------------------------------------------------------------
+            var triggersCard = CreateSectionCard("🎯 Monitoreo en Vivo: Precios Gatillo del Radar y Distancia al Objetivo",
+                "Muestra en tiempo real a qué precio exacto sonará la alarma para cada moneda y cuánto porcentaje le falta caer o subir según el máximo y mínimo reciente.");
+            var triggersStack = (StackPanel)triggersCard.Child;
+
+            // Selector de Ventana de Tiempo a inspeccionar
+            var winSelectDock = new DockPanel { Margin = new Thickness(0, 4, 0, 10) };
+            winSelectDock.Children.Add(new TextBlock
+            {
+                Text = "Ver precios gatillo para la temporalidad:",
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BrushFromHex("#CBD5E1"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var winBtnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            int[] inspectWindows = new int[] { 15, 60, 240, 1440 };
+            string[] inspectLabels = new string[] { "⚡ 15 Min", "🕐 1 Hora", "🕓 4 Horas", "📅 24 Horas" };
+            for (int i = 0; i < inspectWindows.Length; i++)
+            {
+                int w = inspectWindows[i];
+                string wLbl = inspectLabels[i];
+                var wBtn = new Border
+                {
+                    Background = BrushFromHex("#0F1523"),
+                    BorderBrush = BrushFromHex("#1E293B"),
+                    BorderThickness = new Thickness(1.2),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(12, 6, 12, 6),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                wBtn.Child = new TextBlock
+                {
+                    Text = wLbl,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = System.Windows.Media.Brushes.White
+                };
+                radarInspectWindowButtons[w] = wBtn;
+                wBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    selectedRadarInspectWindow = w;
+                    SyncRadarInspectWindowButtons();
+                    RebuildLiveTriggersUI();
+                };
+                winBtnRow.Children.Add(wBtn);
+            }
+            DockPanel.SetDock(winBtnRow, Dock.Right);
+            winSelectDock.Children.Add(winBtnRow);
+            triggersStack.Children.Add(winSelectDock);
+
+            liveTriggersContainerStack = new StackPanel();
+            triggersStack.Children.Add(liveTriggersContainerStack);
+
+            stack.Children.Add(triggersCard);
 
             // -----------------------------------------------------------------
             // CARD 2: CREAR ALARMAS DE PRECIO OBJETIVO (MULTI-MONEDA Y MULTI-DIRECCIÓN)
