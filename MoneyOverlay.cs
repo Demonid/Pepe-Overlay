@@ -4602,6 +4602,236 @@ namespace MoneyOverlay
             }
         }
 
+        private void SyncRadarInspectWindowButtons()
+        {
+            foreach (var kv in radarInspectWindowButtons)
+            {
+                HighlightCard(kv.Value, kv.Key == selectedRadarInspectWindow, "#38BDF8");
+            }
+        }
+
+        private void RebuildLiveTriggersUI()
+        {
+            if (liveTriggersContainerStack == null) return;
+            liveTriggersContainerStack.Children.Clear();
+
+            var monitored = overlay.Config.VolatilityMonitoredAssets;
+            if (monitored == null || monitored.Count == 0)
+            {
+                liveTriggersContainerStack.Children.Add(new TextBlock
+                {
+                    Text = "No tienes monedas marcadas en el radar. Pulsa '✅ Vigilar Todas' arriba para ver los precios gatillo en vivo.",
+                    FontSize = 13,
+                    Foreground = BrushFromHex("#64748B"),
+                    Margin = new Thickness(4)
+                });
+                return;
+            }
+
+            int winMin = selectedRadarInspectWindow;
+            decimal threshold = 5.0m;
+            bool isWinActive = true;
+            if (winMin == 15) { threshold = overlay.Config.Threshold15mPercent; isWinActive = overlay.Config.Scan15mEnabled; }
+            else if (winMin == 60) { threshold = overlay.Config.Threshold1hPercent; isWinActive = overlay.Config.Scan1hEnabled; }
+            else if (winMin == 240) { threshold = overlay.Config.Threshold4hPercent; isWinActive = overlay.Config.Scan4hEnabled; }
+            else { threshold = overlay.Config.Threshold24hPercent; isWinActive = overlay.Config.Scan24hEnabled; }
+
+            if (threshold <= 0m) threshold = 5.0m;
+
+            string winName = OverlayWindow.FormatWindowLabel(winMin);
+
+            for (int i = 0; i < monitored.Count; i++)
+            {
+                string key = monitored[i];
+                decimal curPrice, maxInWin, minInWin, buyTrigger, sellTrigger, pctToBuy, pctToSell;
+                if (!overlay.GetTimeframeRadarMetrics(key, winMin, threshold, out curPrice, out maxInWin, out minInWin, out buyTrigger, out sellTrigger, out pctToBuy, out pctToSell))
+                {
+                    continue;
+                }
+
+                var rowBorder = new Border
+                {
+                    Background = BrushFromHex("#0F1523"),
+                    BorderBrush = BrushFromHex("#1E293B"),
+                    BorderThickness = new Thickness(1.2),
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(14, 12, 14, 12),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+
+                var rowStack = new StackPanel();
+
+                // Fila 1: Moneda + Precio Actual + Rango (Máx / Mín de la ventana)
+                var headerGrid = new DockPanel { LastChildFill = false };
+
+                var leftBadge = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                string displaySymbol = (key == "MXN") ? "USD/MXN" : key;
+                leftBadge.Children.Add(new TextBlock
+                {
+                    Text = displaySymbol,
+                    FontSize = 16,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Margin = new Thickness(0, 0, 10, 0)
+                });
+                leftBadge.Children.Add(new TextBlock
+                {
+                    Text = overlay.FormatAssetPrice(key, curPrice),
+                    FontSize = 16,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushFromHex("#38BDF8")
+                });
+                DockPanel.SetDock(leftBadge, Dock.Left);
+                headerGrid.Children.Add(leftBadge);
+
+                var rangeStack = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                rangeStack.Children.Add(new TextBlock
+                {
+                    Text = "Rango " + winName + ": ",
+                    FontSize = 12,
+                    Foreground = BrushFromHex("#64748B")
+                });
+                rangeStack.Children.Add(new TextBlock
+                {
+                    Text = "Mín " + overlay.FormatAssetPrice(key, minInWin),
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushFromHex("#94A3B8")
+                });
+                rangeStack.Children.Add(new TextBlock
+                {
+                    Text = "  ←→  ",
+                    FontSize = 12,
+                    Foreground = BrushFromHex("#475569")
+                });
+                rangeStack.Children.Add(new TextBlock
+                {
+                    Text = "Máx " + overlay.FormatAssetPrice(key, maxInWin),
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushFromHex("#94A3B8")
+                });
+
+                DockPanel.SetDock(rangeStack, Dock.Right);
+                headerGrid.Children.Add(rangeStack);
+                rowStack.Children.Add(headerGrid);
+
+                // Fila 2: Dos tarjetas compactas (Gatillo Entrada / Compra y Gatillo Venta / Salida)
+                var triggersGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 0) };
+
+                // Tarjeta Gatillo Compra
+                bool buyInZone = (curPrice <= buyTrigger);
+                var buyCard = new Border
+                {
+                    Background = BrushFromHex(buyInZone ? "#064E3B" : "#0D1926"),
+                    BorderBrush = BrushFromHex(buyInZone ? "#10B981" : "#1E3A5F"),
+                    BorderThickness = new Thickness(1.2),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 4, 0)
+                };
+                var bStack = new DockPanel { LastChildFill = false };
+                var bLeft = new StackPanel();
+                bLeft.Children.Add(new TextBlock
+                {
+                    Text = "🟢 Alarma Compra (<= -" + threshold.ToString("0") + "% desde máx):",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushFromHex("#A7F3D0")
+                });
+                bLeft.Children.Add(new TextBlock
+                {
+                    Text = overlay.FormatAssetPrice(key, buyTrigger),
+                    FontSize = 14.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushFromHex("#34D399"),
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                DockPanel.SetDock(bLeft, Dock.Left);
+                bStack.Children.Add(bLeft);
+
+                string buyDistStr = buyInZone
+                    ? "🚨 ¡EN ZONA!"
+                    : string.Format("Falta {0:F1}%", pctToBuy);
+                var buyBadge = new Border
+                {
+                    Background = BrushFromHex(buyInZone ? "#10B981" : "#064E3B"),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                buyBadge.Child = new TextBlock
+                {
+                    Text = buyDistStr,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushFromHex(buyInZone ? "#FFFFFF" : "#6EE7B7")
+                };
+                DockPanel.SetDock(buyBadge, Dock.Right);
+                bStack.Children.Add(buyBadge);
+                buyCard.Child = bStack;
+                triggersGrid.Children.Add(buyCard);
+
+                // Tarjeta Gatillo Venta
+                bool sellInZone = (curPrice >= sellTrigger);
+                var sellCard = new Border
+                {
+                    Background = BrushFromHex(sellInZone ? "#7F1D1D" : "#1F1420"),
+                    BorderBrush = BrushFromHex(sellInZone ? "#EF4444" : "#4C1D24"),
+                    BorderThickness = new Thickness(1.2),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(4, 0, 0, 0)
+                };
+                var sStack = new DockPanel { LastChildFill = false };
+                var sLeft = new StackPanel();
+                sLeft.Children.Add(new TextBlock
+                {
+                    Text = "🔴 Alarma Venta (>= +" + threshold.ToString("0") + "% desde mín):",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = BrushFromHex("#FECACA")
+                });
+                sLeft.Children.Add(new TextBlock
+                {
+                    Text = overlay.FormatAssetPrice(key, sellTrigger),
+                    FontSize = 14.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushFromHex("#F87171"),
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                DockPanel.SetDock(sLeft, Dock.Left);
+                sStack.Children.Add(sLeft);
+
+                string sellDistStr = sellInZone
+                    ? "🚨 ¡EN ZONA!"
+                    : string.Format("Falta +{0:F1}%", pctToSell);
+                var sellBadge = new Border
+                {
+                    Background = BrushFromHex(sellInZone ? "#EF4444" : "#7F1D1D"),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                sellBadge.Child = new TextBlock
+                {
+                    Text = sellDistStr,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = BrushFromHex(sellInZone ? "#FFFFFF" : "#FCA5A5")
+                };
+                DockPanel.SetDock(sellBadge, Dock.Right);
+                sStack.Children.Add(sellBadge);
+                sellCard.Child = sStack;
+                triggersGrid.Children.Add(sellCard);
+
+                rowStack.Children.Add(triggersGrid);
+
+                rowBorder.Child = rowStack;
+                liveTriggersContainerStack.Children.Add(rowBorder);
+            }
+        }
+
         // =====================================================================
         // TAB 3: APARIENCIA Y DISEÑO (THEME, SLIDERS, DENSITY)
         // =====================================================================
@@ -5053,6 +5283,11 @@ namespace MoneyOverlay
             {
                 contentHost.Child = tabPages[tabKey];
             }
+            if (tabKey == "Alarms")
+            {
+                SyncRadarInspectWindowButtons();
+                RebuildLiveTriggersUI();
+            }
         }
 
         private void SyncUIFromConfig()
@@ -5105,6 +5340,8 @@ namespace MoneyOverlay
                 RefreshAlarmBuilderSelection();
                 RebuildAlarmsListUI();
                 RebuildAlertHistoryUI();
+                SyncRadarInspectWindowButtons();
+                RebuildLiveTriggersUI();
 
                 SetSwitchVisual(swVolScannerTrack, swVolScannerThumb, cfg.VolatilityScannerEnabled);
                 SetSwitchVisual(swDipBuyTrack, swDipBuyThumb, cfg.AlertOnDipBuy);
@@ -5227,6 +5464,7 @@ namespace MoneyOverlay
             if (currentTab == "Alarms")
             {
                 RebuildAlarmsListUI();
+                RebuildLiveTriggersUI();
             }
         }
 
