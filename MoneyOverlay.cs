@@ -122,6 +122,14 @@ namespace MoneyOverlay
         public bool AlertOnPumpSell { get; set; }
         public int VolatilityCooldownMinutes { get; set; }
 
+        // Modo Anti-Estorbo (Opción 3: Auto-Fade al acercar el ratón y Opción 4: Tecla personalizada + Peek en borde)
+        public bool AutoFadeOnMouseHover { get; set; }
+        public double HoverFadeOpacity { get; set; }
+        public bool AutoPeekOnEdgeHover { get; set; }
+        public uint HideHotkeyModifiers { get; set; }
+        public uint HideHotkeyVk { get; set; }
+        public string HideHotkeyDisplay { get; set; }
+
         public OverlayConfig()
         {
             X = -1;
@@ -168,6 +176,13 @@ namespace MoneyOverlay
             AlertOnDipBuy = true;
             AlertOnPumpSell = true;
             VolatilityCooldownMinutes = 20;
+
+            AutoFadeOnMouseHover = true;
+            HoverFadeOpacity = 0.08;
+            AutoPeekOnEdgeHover = true;
+            HideHotkeyModifiers = 0x0001 | 0x0002; // Ctrl + Alt
+            HideHotkeyVk = 0x48; // 'H'
+            HideHotkeyDisplay = "Ctrl + Alt + H";
         }
     }
 
@@ -642,10 +657,21 @@ namespace MoneyOverlay
         private const int HOTKEY_SILENCE_ID = 9003;
         private const uint MOD_ALT = 0x0001;
         private const uint MOD_CONTROL = 0x0002;
+        private const uint MOD_SHIFT = 0x0004;
         private const uint VK_M = 0x4D; // M: Mover / Lock
         private const uint VK_D = 0x44; // D: Dormir / Sleep mode
         private const uint VK_H = 0x48; // H: Hide / Show overlay
         private const uint VK_S = 0x53; // S: Silenciar Alarma
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out POINT lpPoint);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -669,6 +695,8 @@ namespace MoneyOverlay
         private bool isLocked = true;
         private bool isSleepMode = false;
         private bool isOverlayHidden = false;
+        private bool isMouseHoverFaded = false;
+        private bool isEdgePeeking = false;
         private double preSleepX = -1;
         private double preSleepY = -1;
         private double preSleepScale = 1.0;
@@ -721,6 +749,7 @@ namespace MoneyOverlay
         private MarketData lastMarketData;
         private System.Windows.Threading.DispatcherTimer fetchTimer;
         private System.Windows.Threading.DispatcherTimer keepTopTimer;
+        private System.Windows.Threading.DispatcherTimer mouseProximityTimer;
         private JavaScriptSerializer jsonSerializer = new JavaScriptSerializer();
 
         public OverlayConfig Config { get { return config; } }
@@ -1541,8 +1570,128 @@ namespace MoneyOverlay
         public void ToggleOverlayVisibility()
         {
             isOverlayHidden = !isOverlayHidden;
+            isEdgePeeking = false;
+            isMouseHoverFaded = false;
+            this.Opacity = config.Opacity;
             this.Visibility = isOverlayHidden ? Visibility.Hidden : Visibility.Visible;
             NotifyStateChanged();
+        }
+
+        public bool UpdateHideHotkey(uint modifiers, uint vk, string displayStr)
+        {
+            if (hwnd != IntPtr.Zero)
+            {
+                UnregisterHotKey(hwnd, HOTKEY_HIDE_ID);
+                bool ok = RegisterHotKey(hwnd, HOTKEY_HIDE_ID, modifiers, vk);
+                if (!ok)
+                {
+                    // Restaurar la anterior si la tecla elegida está reservada por otro programa
+                    RegisterHotKey(hwnd, HOTKEY_HIDE_ID, config.HideHotkeyModifiers, config.HideHotkeyVk);
+                    return false;
+                }
+            }
+
+            config.HideHotkeyModifiers = modifiers;
+            config.HideHotkeyVk = vk;
+            config.HideHotkeyDisplay = displayStr;
+            SaveConfig();
+            NotifyStateChanged();
+            return true;
+        }
+
+        private void CheckMouseProximityAndPeek()
+        {
+            if (!isLocked || isSleepMode)
+            {
+                if (isMouseHoverFaded)
+                {
+                    isMouseHoverFaded = false;
+                    this.Opacity = config.Opacity;
+                }
+                return;
+            }
+
+            POINT pt;
+            if (!GetCursorPos(out pt)) return;
+
+            double cursorX = pt.X;
+            double cursorY = pt.Y;
+            try
+            {
+                PresentationSource source = PresentationSource.FromVisual(this);
+                if (source != null && source.CompositionTarget != null)
+                {
+                    System.Windows.Media.Matrix m = source.CompositionTarget.TransformFromDevice;
+                    System.Windows.Point dipPt = m.Transform(new System.Windows.Point(pt.X, pt.Y));
+                    cursorX = dipPt.X;
+                    cursorY = dipPt.Y;
+                }
+            }
+            catch { }
+
+            double winW = this.ActualWidth > 0 ? this.ActualWidth : 330;
+            double winH = this.ActualHeight > 0 ? this.ActualHeight : 95;
+            double pad = 14;
+
+            bool cursorOverOverlay = (cursorX >= this.Left - pad && cursorX <= this.Left + winW + pad &&
+                                      cursorY >= this.Top - pad && cursorY <= this.Top + winH + pad);
+
+            // Caso A: El overlay está oculto con la tecla y el usuario tiene activo el Modo Borde Retráctil (Peek)
+            if (isOverlayHidden)
+            {
+                if (!config.AutoPeekOnEdgeHover)
+                {
+                    if (isEdgePeeking)
+                    {
+                        isEdgePeeking = false;
+                        this.Visibility = Visibility.Hidden;
+                    }
+                    return;
+                }
+
+                if (!isEdgePeeking)
+                {
+                    double screenW = SystemParameters.PrimaryScreenWidth;
+                    double screenH = SystemParameters.PrimaryScreenHeight;
+                    bool nearScreenEdge = (cursorX <= 6 || cursorY <= 6 || cursorX >= screenW - 6 || cursorY >= screenH - 6);
+
+                    if (cursorOverOverlay && nearScreenEdge)
+                    {
+                        isEdgePeeking = true;
+                        this.Opacity = config.Opacity;
+                        this.Visibility = Visibility.Visible;
+                    }
+                }
+                else
+                {
+                    if (!cursorOverOverlay)
+                    {
+                        isEdgePeeking = false;
+                        this.Visibility = Visibility.Hidden;
+                    }
+                }
+                return;
+            }
+
+            // Caso B: El overlay está visible -> Modo Fantasma al Acercar el Ratón (Opción 3)
+            if (config.AutoFadeOnMouseHover)
+            {
+                if (cursorOverOverlay && !isMouseHoverFaded)
+                {
+                    isMouseHoverFaded = true;
+                    this.Opacity = Math.Max(0.02, Math.Min(0.45, config.HoverFadeOpacity));
+                }
+                else if (!cursorOverOverlay && isMouseHoverFaded)
+                {
+                    isMouseHoverFaded = false;
+                    this.Opacity = config.Opacity;
+                }
+            }
+            else if (isMouseHoverFaded)
+            {
+                isMouseHoverFaded = false;
+                this.Opacity = config.Opacity;
+            }
         }
 
         public void ToggleMinimalistMode()
@@ -1585,8 +1734,13 @@ namespace MoneyOverlay
             // 2. Ctrl + Alt + D (Sleep Mode)
             RegisterHotKey(hwnd, HOTKEY_SLEEP_ID, MOD_CONTROL | MOD_ALT, VK_D);
 
-            // 3. Ctrl + Alt + H (Hide / Show Overlay)
-            RegisterHotKey(hwnd, HOTKEY_HIDE_ID, MOD_CONTROL | MOD_ALT, VK_H);
+            // 3. Tecla configurable por el usuario para Ocultar / Mostrar el Overlay (por defecto Ctrl + Alt + H)
+            uint hideMods = config.HideHotkeyVk > 0 ? config.HideHotkeyModifiers : (MOD_CONTROL | MOD_ALT);
+            uint hideVk = config.HideHotkeyVk > 0 ? config.HideHotkeyVk : VK_H;
+            if (!RegisterHotKey(hwnd, HOTKEY_HIDE_ID, hideMods, hideVk))
+            {
+                RegisterHotKey(hwnd, HOTKEY_HIDE_ID, MOD_CONTROL | MOD_ALT, VK_H);
+            }
 
             // 4. Ctrl + Alt + S (Silence Active Alarm)
             RegisterHotKey(hwnd, HOTKEY_SILENCE_ID, MOD_CONTROL | MOD_ALT, VK_S);
@@ -1596,11 +1750,17 @@ namespace MoneyOverlay
             RepositionWindow();
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RepositionWindow));
 
+            // Timer de detección de proximidad del ratón (Modo Fantasma + Borde Retráctil Peek)
+            mouseProximityTimer = new System.Windows.Threading.DispatcherTimer();
+            mouseProximityTimer.Interval = TimeSpan.FromMilliseconds(90);
+            mouseProximityTimer.Tick += (s, ev) => CheckMouseProximityAndPeek();
+            mouseProximityTimer.Start();
+
             keepTopTimer = new System.Windows.Threading.DispatcherTimer();
             keepTopTimer.Interval = TimeSpan.FromSeconds(3);
             keepTopTimer.Tick += (s, ev) =>
             {
-                if (hwnd != IntPtr.Zero && !isOverlayHidden)
+                if (hwnd != IntPtr.Zero && (!isOverlayHidden || isEdgePeeking))
                 {
                     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
@@ -2632,9 +2792,10 @@ namespace MoneyOverlay
             }
             if (hideOverlayMenuItem != null)
             {
+                string hkLabel = !string.IsNullOrEmpty(config.HideHotkeyDisplay) ? config.HideHotkeyDisplay : "Ctrl + Alt + H";
                 hideOverlayMenuItem.Text = isOverlayHidden
-                    ? "👁️  Mostrar Overlay [Ctrl+Alt+H]"
-                    : "🙈  Ocultar Overlay [Ctrl+Alt+H]";
+                    ? "👁️  Mostrar Overlay [" + hkLabel + "]"
+                    : "🙈  Ocultar Overlay [" + hkLabel + "]";
             }
         }
 
@@ -2944,6 +3105,23 @@ namespace MoneyOverlay
                     if (config.VolatilityThresholdPercent <= 0m) config.VolatilityThresholdPercent = 10.0m;
                     if (config.VolatilityWindowMinutes <= 0) config.VolatilityWindowMinutes = 60;
                     if (config.VolatilityCooldownMinutes <= 0) config.VolatilityCooldownMinutes = 20;
+                    if (config.HoverFadeOpacity <= 0.0)
+                    {
+                        // Si era un config anterior sin estos campos, inicializar con valores recomendados
+                        config.AutoFadeOnMouseHover = true;
+                        config.HoverFadeOpacity = 0.08;
+                        config.AutoPeekOnEdgeHover = true;
+                    }
+                    else if (config.HoverFadeOpacity < 0.02 || config.HoverFadeOpacity > 0.45)
+                    {
+                        config.HoverFadeOpacity = 0.08;
+                    }
+                    if (config.HideHotkeyVk == 0 || string.IsNullOrEmpty(config.HideHotkeyDisplay))
+                    {
+                        config.HideHotkeyModifiers = MOD_CONTROL | MOD_ALT;
+                        config.HideHotkeyVk = VK_H;
+                        config.HideHotkeyDisplay = "Ctrl + Alt + H";
+                    }
                     if (string.IsNullOrEmpty(config.PositionPreset))
                     {
                         if (config.Y > 250 && config.Y < 550 && config.X > 1000)
@@ -3093,9 +3271,17 @@ namespace MoneyOverlay
         private Dictionary<string, Border> posGridCells = new Dictionary<string, Border>();
         private TextBlock currentPosSummaryText;
 
-        // Tab 5: Sistema & Inicio
+        // Tab 5: Sistema & Inicio + Modo Anti-Estorbo (Opción 3 y 4)
         private Border swAutoStartTrack, swAutoStartThumb;
         private Dictionary<int, Border> intervalButtons = new Dictionary<int, Border>();
+        private Border swAutoFadeHoverTrack, swAutoFadeHoverThumb;
+        private Dictionary<double, Border> hoverFadeOpacityButtons = new Dictionary<double, Border>();
+        private Border swAutoPeekEdgeTrack, swAutoPeekEdgeThumb;
+        private Border recordHideKeyBtn;
+        private TextBlock recordHideKeyBtnText;
+        private TextBlock currentHideKeyBadgeText;
+        private TextBlock tableHideHotkeyBadgeText;
+        private bool isRecordingHideKey = false;
 
         public DashboardWindow(OverlayWindow overlayWindow)
         {
@@ -3114,11 +3300,14 @@ namespace MoneyOverlay
 
             BuildDashboardUI();
 
+            this.PreviewKeyDown += OnDashboardPreviewKeyDown;
+
             overlay.OverlayStateChanged += OnOverlayStateChanged;
             overlay.MarketDataUpdated += OnMarketDataUpdated;
 
             this.Closed += (s, e) =>
             {
+                this.PreviewKeyDown -= OnDashboardPreviewKeyDown;
                 overlay.OverlayStateChanged -= OnOverlayStateChanged;
                 overlay.MarketDataUpdated -= OnMarketDataUpdated;
             };
@@ -5114,17 +5303,191 @@ namespace MoneyOverlay
         }
 
         // =====================================================================
-        // TAB 4: SISTEMA, RENDIMIENTO Y ATAJOS (SYSTEM & STARTUP)
+        // TAB 5: SISTEMA, MODO ANTI-ESTORBO, INICIO Y ATAJOS
         // =====================================================================
         private UIElement BuildSystemTab()
         {
             var scroll = CreateScrollViewer();
             var stack = new StackPanel();
 
-            stack.Children.Add(CreatePageTitle("⚙️ Sistema, Inicio y Atajos",
-                "Configura el arranque automático con Windows, la frecuencia de actualización y consulta los atajos globales."));
+            stack.Children.Add(CreatePageTitle("⚙️ Sistema, Modo Anti-Estorbo y Atajos",
+                "Configura el modo fantasma para juegos/navegación, elige tu propia tecla para ocultar o mostrar el overlay y administra el inicio con Windows."));
 
-            // 1. Inicio con Windows
+            // 1. Modo Anti-Estorbo para Navegar y Jugar (Opciones 3 y 4)
+            var antiClutterCard = CreateSectionCard("👻 Modo Anti-Estorbo para Navegación y Videojuegos",
+                "Evita que el overlay te tape páginas web o interfaces de juegos sin perder tus alarmas en segundo plano.");
+            var acStack = (StackPanel)antiClutterCard.Child;
+
+            // Opción 3: Modo Fantasma al Acercar el Ratón
+            acStack.Children.Add(CreateSettingToggleRow(
+                "👻 Modo Fantasma al Acercar el Ratón (Auto-Transparencia)",
+                "Cuando el overlay está bloqueado (Click-Through) y pasas el cursor por encima, se vuelve casi invisible automáticamente para que veas y hagas clic en lo que hay detrás. Al quitar el ratón, recupera su opacidad normal.",
+                out swAutoFadeHoverTrack, out swAutoFadeHoverThumb,
+                () =>
+                {
+                    overlay.Config.AutoFadeOnMouseHover = !overlay.Config.AutoFadeOnMouseHover;
+                    overlay.SaveConfig();
+                    SyncUIFromConfig();
+                }));
+
+            // Selector de nivel de transparencia al pasar el ratón
+            var fadeLevelRow = new DockPanel { Margin = new Thickness(6, 10, 0, 8) };
+            fadeLevelRow.Children.Add(new TextBlock
+            {
+                Text = "Nivel de visibilidad cuando el ratón está encima:",
+                FontSize = 13.5,
+                Foreground = BrushFromHex("#CBD5E1"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 14, 0)
+            });
+
+            var fadeBtnsWrap = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            double[] fadeLevels = new double[] { 0.03, 0.08, 0.15, 0.25 };
+            string[] fadeLabels = new string[] { "3% (Casi Invisible)", "8% (Recomendado)", "15% (Sutil)", "25% ( Suave)" };
+            for (int i = 0; i < fadeLevels.Length; i++)
+            {
+                double lvl = fadeLevels[i];
+                string lbl = fadeLabels[i];
+                var fBtn = new Border
+                {
+                    Background = BrushFromHex("#0F1523"),
+                    BorderBrush = BrushFromHex("#1E293B"),
+                    BorderThickness = new Thickness(1.2),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(12, 7, 12, 7),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                fBtn.Child = new TextBlock
+                {
+                    Text = lbl,
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = System.Windows.Media.Brushes.White
+                };
+                hoverFadeOpacityButtons[lvl] = fBtn;
+                fBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    overlay.Config.HoverFadeOpacity = lvl;
+                    overlay.SaveConfig();
+                    SyncUIFromConfig();
+                };
+                fadeBtnsWrap.Children.Add(fBtn);
+            }
+            fadeLevelRow.Children.Add(fadeBtnsWrap);
+            acStack.Children.Add(fadeLevelRow);
+
+            // Separador visual
+            acStack.Children.Add(new Border
+            {
+                Height = 1,
+                Background = BrushFromHex("#1E293B"),
+                Margin = new Thickness(0, 10, 0, 10)
+            });
+
+            // Opción 4A: Configurar Tecla Personalizada para Ocultar / Mostrar
+            var customKeyContainer = new Border
+            {
+                Background = BrushFromHex("#0D1320"),
+                BorderBrush = BrushFromHex("#1E293B"),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 14, 16, 14),
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            var ckDock = new DockPanel { LastChildFill = false };
+
+            var ckLeft = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 470 };
+            ckLeft.Children.Add(new TextBlock
+            {
+                Text = "⌨️ Tecla para Desaparecer y Aparecer el Overlay",
+                FontSize = 15,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = System.Windows.Media.Brushes.White
+            });
+            ckLeft.Children.Add(new TextBlock
+            {
+                Text = "Elige cualquier tecla individual (ej. F8, F9, Insert, º) o combinación con Ctrl/Alt/Shift para ocultar y mostrar el HUD al instante mientras juegas o navegas.",
+                FontSize = 12.5,
+                Foreground = BrushFromHex("#94A3B8"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+            DockPanel.SetDock(ckLeft, Dock.Left);
+            ckDock.Children.Add(ckLeft);
+
+            var ckRight = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var currentKeyBadge = new Border
+            {
+                Background = BrushFromHex("#0F172A"),
+                BorderBrush = BrushFromHex("#38BDF8"),
+                BorderThickness = new Thickness(1.4),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 8, 14, 8),
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            currentHideKeyBadgeText = new TextBlock
+            {
+                Text = overlay.Config.HideHotkeyDisplay ?? "Ctrl + Alt + H",
+                FontSize = 14,
+                FontWeight = FontWeights.Bold,
+                Foreground = BrushFromHex("#38BDF8")
+            };
+            currentKeyBadge.Child = currentHideKeyBadgeText;
+            ckRight.Children.Add(currentKeyBadge);
+
+            recordHideKeyBtn = new Border
+            {
+                Background = BrushFromHex("#0E7490"),
+                BorderBrush = BrushFromHex("#38BDF8"),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 9, 14, 9),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            recordHideKeyBtnText = new TextBlock
+            {
+                Text = "🎙️ Cambiar Tecla...",
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                Foreground = System.Windows.Media.Brushes.White
+            };
+            recordHideKeyBtn.Child = recordHideKeyBtnText;
+            recordHideKeyBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                isRecordingHideKey = !isRecordingHideKey;
+                SyncUIFromConfig();
+            };
+            ckRight.Children.Add(recordHideKeyBtn);
+
+            DockPanel.SetDock(ckRight, Dock.Right);
+            ckDock.Children.Add(ckRight);
+            customKeyContainer.Child = ckDock;
+            acStack.Children.Add(customKeyContainer);
+
+            // Opción 4B: Modo Borde Retráctil (Peek cuando está oculto)
+            acStack.Children.Add(CreateSettingToggleRow(
+                "📌 Modo Borde Retráctil (Asomar al tocar el borde cuando está oculto)",
+                "Cuando hayas ocultado el overlay con tu tecla, si acercas el ratón al borde exacto de la pantalla donde estaba anclado, se asomará temporalmente para que veas los precios y volverá a ocultarse al retirar el cursor.",
+                out swAutoPeekEdgeTrack, out swAutoPeekEdgeThumb,
+                () =>
+                {
+                    overlay.Config.AutoPeekOnEdgeHover = !overlay.Config.AutoPeekOnEdgeHover;
+                    overlay.SaveConfig();
+                    SyncUIFromConfig();
+                }));
+
+            stack.Children.Add(antiClutterCard);
+
+            // 2. Inicio con Windows
             var startupCard = CreateSectionCard("🚀 Inicio con Windows",
                 "Haz que Money Overlay se inicie automáticamente en segundo plano al encender tu PC.");
             ((StackPanel)startupCard.Child).Children.Add(CreateSettingToggleRow(
@@ -5138,7 +5501,7 @@ namespace MoneyOverlay
                 }));
             stack.Children.Add(startupCard);
 
-            // 2. Intervalo de Actualización
+            // 3. Intervalo de Actualización
             var intervalCard = CreateSectionCard("⏱️ Frecuencia de Sincronización",
                 "Cada cuántos segundos se consultan los precios en tiempo real.");
             var intGrid = new UniformGrid { Columns = 6, Margin = new Thickness(0, 10, 0, 0) };
@@ -5151,17 +5514,48 @@ namespace MoneyOverlay
             ((StackPanel)intervalCard.Child).Children.Add(intGrid);
             stack.Children.Add(intervalCard);
 
-            // 3. Atajos de Teclado Globales
-            var hotkeysCard = CreateSectionCard("⌨️ Atajos Globales de Teclado",
+            // 4. Atajos de Teclado Globales
+            var hotkeysCard = CreateSectionCard("⌨️ Resumen de Atajos Globales de Teclado",
                 "Funcionan en cualquier momento, incluso dentro de juegos o aplicaciones a pantalla completa.");
             var hkStack = (StackPanel)hotkeysCard.Child;
             hkStack.Children.Add(CreateHotkeyRow("Ctrl + Alt + S", "🔕 Apagar inmediatamente la alarma sonora de trading"));
             hkStack.Children.Add(CreateHotkeyRow("Ctrl + Alt + M", "Desbloquear / Fijar overlay (Modo Mover y Click-Through)"));
             hkStack.Children.Add(CreateHotkeyRow("Ctrl + Alt + D", "Activar / Salir del Modo Dormir (Pantalla Gigante de alto contraste)"));
-            hkStack.Children.Add(CreateHotkeyRow("Ctrl + Alt + H", "Mostrar / Ocultar el overlay instantáneamente"));
+
+            var hideHkRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var hideHkBadge = new Border
+            {
+                Background = BrushFromHex("#0F172A"),
+                BorderBrush = BrushFromHex("#334155"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 6, 12, 6),
+                Margin = new Thickness(0, 0, 14, 0),
+                Width = 145
+            };
+            tableHideHotkeyBadgeText = new TextBlock
+            {
+                Text = overlay.Config.HideHotkeyDisplay ?? "Ctrl + Alt + H",
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = BrushFromHex("#10B981"),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center
+            };
+            hideHkBadge.Child = tableHideHotkeyBadgeText;
+            DockPanel.SetDock(hideHkBadge, Dock.Left);
+            hideHkRow.Children.Add(hideHkBadge);
+            hideHkRow.Children.Add(new TextBlock
+            {
+                Text = "Mostrar / Ocultar el overlay instantáneamente (Configurable arriba)",
+                FontSize = 14,
+                Foreground = BrushFromHex("#CBD5E1"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            hkStack.Children.Add(hideHkRow);
+
             stack.Children.Add(hotkeysCard);
 
-            // 4. Utilidades y Mantenimiento
+            // 5. Utilidades y Mantenimiento
             var toolsCard = CreateSectionCard("🛠️ Utilidades del Programa",
                 "Accede a los archivos de configuración o restaura los ajustes originales.");
             var toolsRow = new StackPanel
@@ -5198,6 +5592,95 @@ namespace MoneyOverlay
 
             scroll.Content = stack;
             return scroll;
+        }
+
+        private void OnDashboardPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (!isRecordingHideKey) return;
+
+            e.Handled = true;
+            Key key = (e.Key == Key.System) ? e.SystemKey : e.Key;
+
+            if (key == Key.Escape)
+            {
+                isRecordingHideKey = false;
+                SyncUIFromConfig();
+                return;
+            }
+
+            // Ignorar si solo se está presionando una tecla modificadora sola
+            if (key == Key.LeftCtrl || key == Key.RightCtrl ||
+                key == Key.LeftAlt || key == Key.RightAlt ||
+                key == Key.LeftShift || key == Key.RightShift ||
+                key == Key.LWin || key == Key.RWin)
+            {
+                return;
+            }
+
+            uint mods = 0;
+            var parts = new List<string>();
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                mods |= 0x0002; // MOD_CONTROL
+                parts.Add("Ctrl");
+            }
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt)
+            {
+                mods |= 0x0001; // MOD_ALT
+                parts.Add("Alt");
+            }
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+            {
+                mods |= 0x0004; // MOD_SHIFT
+                parts.Add("Shift");
+            }
+
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            if (vk <= 0) return;
+
+            parts.Add(FormatFriendlyKeyName(key));
+            string displayStr = string.Join(" + ", parts.ToArray());
+
+            isRecordingHideKey = false;
+            bool ok = overlay.UpdateHideHotkey(mods, (uint)vk, displayStr);
+            if (!ok)
+            {
+                System.Windows.Forms.MessageBox.Show(
+                    "No se pudo asignar la tecla [" + displayStr + "] porque otro programa o Windows la tiene reservada.\nPrueba con otra tecla (ej. F8, F9, F10, Insert o una combinación con Ctrl/Alt).",
+                    "Tecla Ocupada",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+            SyncUIFromConfig();
+        }
+
+        private string FormatFriendlyKeyName(Key k)
+        {
+            if (k >= Key.D0 && k <= Key.D9)
+            {
+                return ((int)(k - Key.D0)).ToString();
+            }
+            if (k >= Key.NumPad0 && k <= Key.NumPad9)
+            {
+                return "NumPad " + ((int)(k - Key.NumPad0)).ToString();
+            }
+            switch (k)
+            {
+                case Key.OemTilde: return "º / ~";
+                case Key.OemMinus: return "-";
+                case Key.OemPlus: return "+";
+                case Key.OemOpenBrackets: return "[";
+                case Key.OemCloseBrackets: return "]";
+                case Key.OemSemicolon: return ";";
+                case Key.OemQuotes: return "'";
+                case Key.OemComma: return ",";
+                case Key.OemPeriod: return ".";
+                case Key.OemQuestion: return "/";
+                case Key.OemBackslash: return "\\";
+                case Key.Prior: return "RePág";
+                case Key.Next: return "AvPág";
+                default: return k.ToString();
+            }
         }
 
         private UIElement CreateIntervalOption(int seconds)
@@ -5428,7 +5911,40 @@ namespace MoneyOverlay
                         : "Posición actual: Anclaje en " + pos;
                 }
 
-                // System & AutoStart
+                // System, Anti-Clutter & AutoStart
+                SetSwitchVisual(swAutoFadeHoverTrack, swAutoFadeHoverThumb, cfg.AutoFadeOnMouseHover);
+                foreach (var kv in hoverFadeOpacityButtons)
+                {
+                    bool sel = cfg.AutoFadeOnMouseHover && Math.Abs(kv.Key - cfg.HoverFadeOpacity) < 0.01;
+                    HighlightCard(kv.Value, sel, "#10B981");
+                }
+                SetSwitchVisual(swAutoPeekEdgeTrack, swAutoPeekEdgeThumb, cfg.AutoPeekOnEdgeHover);
+
+                string hideHk = !string.IsNullOrEmpty(cfg.HideHotkeyDisplay) ? cfg.HideHotkeyDisplay : "Ctrl + Alt + H";
+                if (currentHideKeyBadgeText != null)
+                {
+                    currentHideKeyBadgeText.Text = hideHk;
+                }
+                if (tableHideHotkeyBadgeText != null)
+                {
+                    tableHideHotkeyBadgeText.Text = hideHk;
+                }
+                if (recordHideKeyBtn != null && recordHideKeyBtnText != null)
+                {
+                    if (isRecordingHideKey)
+                    {
+                        recordHideKeyBtn.Background = BrushFromHex("#B45309");
+                        recordHideKeyBtn.BorderBrush = BrushFromHex("#FBBF24");
+                        recordHideKeyBtnText.Text = "⌨️ Presiona cualquier tecla... (Esc cancelar)";
+                    }
+                    else
+                    {
+                        recordHideKeyBtn.Background = BrushFromHex("#0E7490");
+                        recordHideKeyBtn.BorderBrush = BrushFromHex("#38BDF8");
+                        recordHideKeyBtnText.Text = "🎙️ Cambiar Tecla...";
+                    }
+                }
+
                 SetSwitchVisual(swAutoStartTrack, swAutoStartThumb, overlay.IsStartWithWindowsEnabled());
 
                 foreach (var kv in intervalButtons)
