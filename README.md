@@ -6,16 +6,17 @@ Un Overlay nativo para Windows moderno, ultra-ligero y de alto rendimiento. Mues
 
 ## 📊 Activos Disponibles en Tiempo Real
 
-Puedes activar o desactivar cualquiera de estos **8 activos** en tiempo real desde el Dashboard:
+Puedes activar o desactivar cualquiera de estos **9 activos** en tiempo real desde el Dashboard:
 
-1. **₿ Bitcoin (`BTC/USD`)**: Precio actual sin decimales y variación 24h.
-2. **🐸 Pepe (`PEPE/USD`)**: Soporta 4 formatos (Solo dígitos activos `427`, Subíndice `$0.0₅427`, 4 significativos o 4 decimales).
-3. **Ξ Ethereum (`ETH/USD`)**: Precio en USD y variación 24h.
-4. **◎ Solana (`SOL/USD`)**: Precio en USD y variación 24h.
-5. **📈 Nasdaq 100 (`NDX`)**: Cotización del índice tecnológico de EE.UU. y variación diaria.
-6. **📊 S&P 500 (`SPX`)**: Cotización del índice bursátil S&P 500 y variación diaria.
-7. **💵 Dólar a Peso (`USD/MXN`)**: Tipo de cambio en tiempo real.
-8. **🥇 Oro / Gold (`XAU/USD`)**: Cotización internacional de la onza de oro en USD.
+1. **₿ Bitcoin (`BTC`)**: Precio actual sin decimales y variación 24h.
+2. **🐸 Pepe (`PEPE`)**: Soporta 4 formatos (Solo dígitos activos `427`, Subíndice `$0.0₅427`, 4 significativos o 4 decimales).
+3. **Ξ Ethereum (`ETH`)**: Precio en USD y variación 24h.
+4. **◎ Solana (`SOL`)**: Precio en USD y variación 24h.
+5. **📈 Nasdaq 100 (`NDX`)**: Cotización del índice contado tecnológico de EE.UU. y variación diaria.
+6. **⚡ Nasdaq 100 Futuros (`NQ`)**: Futuros E-mini del Nasdaq 100 (`NQ=F` en CME), cotizando casi 24 horas al día (24/5 Globex, overnight y pre-market).
+7. **📊 S&P 500 (`SPX`)**: Cotización del índice bursátil S&P 500 y variación diaria.
+8. **💵 Dólar a Peso (`USD / MXN`)**: Tipo de cambio en tiempo real.
+9. **🥇 Oro / Gold (`GOLD`)**: Cotización internacional de la onza de oro en USD (`GC=F` / `PAXG`).
 
 ---
 

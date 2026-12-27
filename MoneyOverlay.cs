@@ -87,6 +87,7 @@ namespace MoneyOverlay
         public bool ShowSol { get; set; }
         public bool ShowSpx { get; set; }
         public bool ShowGold { get; set; }
+        public bool ShowNq { get; set; }
 
         // Apariencia y comportamiento
         public double Scale { get; set; }
@@ -146,6 +147,7 @@ namespace MoneyOverlay
             ShowSol = false;
             ShowSpx = false;
             ShowGold = false;
+            ShowNq = true;
             Scale = 1.0;
             SleepMode = false;
             MinimalistMode = false;
@@ -160,7 +162,7 @@ namespace MoneyOverlay
             Alarms = new List<PriceAlarm>();
             AlarmSoundStyle = "WakeUpSiren";
             VolatilityScannerEnabled = true;
-            VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
+            VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
 
             Scan15mEnabled = true;
             Threshold15mPercent = 5.0m;
@@ -205,6 +207,8 @@ namespace MoneyOverlay
         public decimal SpxChange;
         public decimal GoldPrice;
         public decimal GoldChange;
+        public decimal NqPrice;
+        public decimal NqChange;
         public DateTime LastUpdate;
         public bool Success;
     }
@@ -720,7 +724,7 @@ namespace MoneyOverlay
 
         // Asset Tiles Map
         private Dictionary<string, AssetTileRefs> tiles = new Dictionary<string, AssetTileRefs>();
-        private readonly string[] assetOrder = new string[] { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
+        private readonly string[] assetOrder = new string[] { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
 
         // Minimal Tray Icon & Menu Items
         private NotifyIcon trayIcon;
@@ -942,6 +946,7 @@ namespace MoneyOverlay
             RegisterAssetTile("ETH", "Ξ", System.Windows.Media.Color.FromRgb(129, 140, 248), "ETH");
             RegisterAssetTile("SOL", "◎", System.Windows.Media.Color.FromRgb(192, 132, 252), "SOL");
             RegisterAssetTile("NDX", "📈", System.Windows.Media.Color.FromRgb(56, 189, 248), "NDX");
+            RegisterAssetTile("NQ", "⚡", System.Windows.Media.Color.FromRgb(6, 182, 212), "NQ");
             RegisterAssetTile("SPX", "📊", System.Windows.Media.Color.FromRgb(251, 146, 60), "SPX");
             RegisterAssetTile("MXN", "💵", System.Windows.Media.Color.FromRgb(52, 211, 153), "USD / MXN");
             RegisterAssetTile("GOLD", "🥇", System.Windows.Media.Color.FromRgb(250, 204, 21), "GOLD");
@@ -1131,6 +1136,7 @@ namespace MoneyOverlay
                 case "SPX": return config.ShowSpx;
                 case "MXN": return config.ShowUsdMxn;
                 case "GOLD": return config.ShowGold;
+                case "NQ": return config.ShowNq;
                 default: return false;
             }
         }
@@ -1147,6 +1153,7 @@ namespace MoneyOverlay
                 case "SPX": config.ShowSpx = value; break;
                 case "MXN": config.ShowUsdMxn = value; break;
                 case "GOLD": config.ShowGold = value; break;
+                case "NQ": config.ShowNq = value; break;
             }
         }
 
@@ -1856,7 +1863,7 @@ namespace MoneyOverlay
         {
             if (config.VolatilityMonitoredAssets == null)
             {
-                config.VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
+                config.VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
             }
             if (config.VolatilityMonitoredAssets.Contains(key))
             {
@@ -2001,12 +2008,19 @@ namespace MoneyOverlay
                 }
             }
 
+            // 9. NQ (Nasdaq 100 Futures via Yahoo NQ=F)
+            if (ShouldFetchAsset("NQ"))
+            {
+                FetchYahooSymbol("NQ=F", null, out data.NqPrice, out data.NqChange);
+            }
+
             data.LastUpdate = DateTime.Now;
             data.Success = (data.BtcPrice > 0 ||
                             data.PepePrice > 0 ||
                             data.EthPrice > 0 ||
                             data.SolPrice > 0 ||
                             data.NdxPrice > 0 ||
+                            data.NqPrice > 0 ||
                             data.SpxPrice > 0 ||
                             data.UsdMxnPrice > 0 ||
                             data.GoldPrice > 0);
@@ -2171,6 +2185,9 @@ namespace MoneyOverlay
                 if (config.ShowNdx && data.NdxPrice > 0)
                     UpdateSingleTile("NDX", data.NdxPrice.ToString("N0", CultureInfo.InvariantCulture) + " pts", data.NdxPrice, data.NdxChange, allowFlash);
 
+                if (config.ShowNq && data.NqPrice > 0)
+                    UpdateSingleTile("NQ", data.NqPrice.ToString("N0", CultureInfo.InvariantCulture) + " pts", data.NqPrice, data.NqChange, allowFlash);
+
                 if (config.ShowSpx && data.SpxPrice > 0)
                     UpdateSingleTile("SPX", data.SpxPrice.ToString("N0", CultureInfo.InvariantCulture) + " pts", data.SpxPrice, data.SpxChange, allowFlash);
 
@@ -2319,6 +2336,7 @@ namespace MoneyOverlay
                 case "SPX": return d.SpxPrice;
                 case "MXN": return d.UsdMxnPrice;
                 case "GOLD": return d.GoldPrice;
+                case "NQ": return d.NqPrice;
                 default: return 0m;
             }
         }
@@ -2336,6 +2354,7 @@ namespace MoneyOverlay
                 case "SPX": return d.SpxChange;
                 case "MXN": return d.UsdMxnChange;
                 case "GOLD": return d.GoldChange;
+                case "NQ": return d.NqChange;
                 default: return 0m;
             }
         }
@@ -2352,7 +2371,7 @@ namespace MoneyOverlay
             {
                 return "$" + price.ToString("N2", CultureInfo.InvariantCulture);
             }
-            if (key == "NDX" || key == "SPX")
+            if (key == "NDX" || key == "SPX" || key == "NQ")
             {
                 return price.ToString("N0", CultureInfo.InvariantCulture) + " pts";
             }
@@ -3074,6 +3093,10 @@ namespace MoneyOverlay
                 {
                     string json = File.ReadAllText(configPath);
                     config = jsonSerializer.Deserialize<OverlayConfig>(json) ?? new OverlayConfig();
+                    if (!json.Contains("\"ShowNq\""))
+                    {
+                        config.ShowNq = true;
+                    }
                     if (string.IsNullOrEmpty(config.LayoutMode)) config.LayoutMode = "Grid";
                     if (string.IsNullOrEmpty(config.Theme)) config.Theme = "Obsidian";
                     if (config.Scale < 0.4 || config.Scale > 3.0) config.Scale = 1.0;
@@ -3082,7 +3105,11 @@ namespace MoneyOverlay
                     if (string.IsNullOrEmpty(config.AlarmSoundStyle)) config.AlarmSoundStyle = "WakeUpSiren";
                     if (config.VolatilityMonitoredAssets == null || config.VolatilityMonitoredAssets.Count == 0)
                     {
-                        config.VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
+                        config.VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
+                    }
+                    else if (!config.VolatilityMonitoredAssets.Contains("NQ"))
+                    {
+                        config.VolatilityMonitoredAssets.Add("NQ");
                     }
                     if (config.Threshold15mPercent <= 0m && config.Threshold1hPercent <= 0m && config.Threshold4hPercent <= 0m && config.Threshold24hPercent <= 0m)
                     {
@@ -3575,6 +3602,7 @@ namespace MoneyOverlay
             assetsGrid.Children.Add(CreateAssetToggleCard("ETH", "Ξ", "ETH", "Ethereum • Cripto", "#818CF8"));
             assetsGrid.Children.Add(CreateAssetToggleCard("SOL", "◎", "SOL", "Solana • Cripto", "#C084FC"));
             assetsGrid.Children.Add(CreateAssetToggleCard("NDX", "📈", "NDX", "Nasdaq 100 • Índice Tech", "#38BDF8"));
+            assetsGrid.Children.Add(CreateAssetToggleCard("NQ", "⚡", "NQ", "Futuros Nasdaq 100 • CME 24/5", "#06B6D4"));
             assetsGrid.Children.Add(CreateAssetToggleCard("SPX", "📊", "SPX", "S&P 500 • Índice EE.UU.", "#FB923C"));
             assetsGrid.Children.Add(CreateAssetToggleCard("MXN", "💵", "USD / MXN", "Dólar a Peso • Divisa", "#34D399"));
             assetsGrid.Children.Add(CreateAssetToggleCard("GOLD", "🥇", "GOLD", "Oro • Materia Prima", "#FACC15"));
@@ -3745,8 +3773,8 @@ namespace MoneyOverlay
             stack.Children.Add(CreatePageTitle("🔔 Alarmas y Oportunidades de Trading (Multi-Moneda y Multi-Tiempo)",
                 "Vigila todas tus monedas y todos los marcos de tiempo (15m, 1h, 4h y 24h) simultáneamente sin limitaciones."));
 
-            string[] keys = new string[] { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
-            string[] labels = new string[] { "₿ BTC", "🐸 PEPE", "Ξ ETH", "◎ SOL", "📈 NDX", "📊 SPX", "💵 USD / MXN", "🥇 GOLD" };
+            string[] keys = new string[] { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
+            string[] labels = new string[] { "₿ BTC", "🐸 PEPE", "Ξ ETH", "◎ SOL", "📈 NDX", "⚡ NQ", "📊 SPX", "💵 USD / MXN", "🥇 GOLD" };
 
             // -----------------------------------------------------------------
             // CARD 1: DETECTOR AUTOMÁTICO MULTI-TIEMPO Y MULTI-MONEDA SIMULTÁNEO
@@ -3803,7 +3831,7 @@ namespace MoneyOverlay
             var monQuickBtns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
             var btnAllMon = CreateActionPill("✅ Vigilar Todas", "#1E293B", "#4ADE80", () =>
             {
-                overlay.Config.VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
+                overlay.Config.VolatilityMonitoredAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
                 overlay.SaveConfig();
                 overlay.TriggerDataFetch();
                 SyncUIFromConfig();
@@ -3826,7 +3854,7 @@ namespace MoneyOverlay
             monHeaderDock.Children.Add(monQuickBtns);
             volStack.Children.Add(monHeaderDock);
 
-            var volAssetsGrid = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 14) };
+            var volAssetsGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, 0, 14) };
             for (int i = 0; i < keys.Length; i++)
             {
                 string k = keys[i];
@@ -4031,7 +4059,7 @@ namespace MoneyOverlay
             var selQuickRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
             var selAllBtn = CreateActionPill("✅ Todas", "#1E293B", "#4ADE80", () =>
             {
-                selectedAlarmAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "SPX", "MXN", "GOLD" };
+                selectedAlarmAssets = new List<string> { "BTC", "PEPE", "ETH", "SOL", "NDX", "NQ", "SPX", "MXN", "GOLD" };
                 RefreshAlarmBuilderSelection();
             });
             selAllBtn.Padding = new Thickness(10, 5, 10, 5);
@@ -4050,7 +4078,7 @@ namespace MoneyOverlay
             step1Dock.Children.Add(selQuickRow);
             createStack.Children.Add(step1Dock);
 
-            var assetSelGrid = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 8) };
+            var assetSelGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, 0, 8) };
             for (int i = 0; i < keys.Length; i++)
             {
                 string k = keys[i];
@@ -5972,6 +6000,7 @@ namespace MoneyOverlay
             SetLiveLabel("ETH", d.EthPrice > 0 ? "$" + d.EthPrice.ToString("N0", CultureInfo.InvariantCulture) : "");
             SetLiveLabel("SOL", d.SolPrice > 0 ? "$" + d.SolPrice.ToString("N2", CultureInfo.InvariantCulture) : "");
             SetLiveLabel("NDX", d.NdxPrice > 0 ? d.NdxPrice.ToString("N0", CultureInfo.InvariantCulture) + " pts" : "");
+            SetLiveLabel("NQ", d.NqPrice > 0 ? d.NqPrice.ToString("N0", CultureInfo.InvariantCulture) + " pts" : "");
             SetLiveLabel("SPX", d.SpxPrice > 0 ? d.SpxPrice.ToString("N0", CultureInfo.InvariantCulture) + " pts" : "");
             SetLiveLabel("MXN", d.UsdMxnPrice > 0 ? "$" + d.UsdMxnPrice.ToString("N2", CultureInfo.InvariantCulture) : "");
             SetLiveLabel("GOLD", d.GoldPrice > 0 ? "$" + d.GoldPrice.ToString("N0", CultureInfo.InvariantCulture) : "");
